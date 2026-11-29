@@ -1,4 +1,9 @@
-/* BRANCH REPORTS page: CT Branch Report (report id ct-report; tracker ZTZ-44, 15 Nov 2026; redesign ZP-10, 18 Nov 2026).
+/* COMPANY OVERVIEW page: Branch Owner Reports, was the CT Branch Report (report id ct-report; tracker ZTZ-44, 15 Nov 2026;
+   redesign ZP-10, 18 Nov 2026).
+   29 Nov 2026 (ZTZ-44), his words: "Move it to company overview, and call it Branch Owner Reports and have default
+   preselected filter for CT". So it sits in Company Overview (everyone who holds that group opens it), and a Branch
+   picker (the move's pickup state) chooses whose month it shows: CT when the page opens, any service state after.
+   /api/_ct?state=XX returns that branch's counts and sums, the same reads as before.
    Tornike, 9 Nov: a CT version of the Monthly Report for the CT branch owner -- a general overview including what we
    spend; profit and margin are "a little risky for now". His picks on 15 Nov: spend + activity, no profit.
    ZP-10 (18 Nov): "its design is super ugly. can you make it similar to what we have in monthly report?" -- his pick
@@ -6,7 +11,7 @@
    tiles with year-on-year and month-on-month chips and 12-month bars, a plain summary, what changed most) plus the
    lead funnel, what happened to the leads, reps' booking rate in CT, local vs long distance and postcards.
    DATA PATH: everything through /api/_ct (bridge/ct_report.py) -- no RS.load, no dataset. The report id maps to no
-   tables, so whoever holds only this page reads CT's numbers and nothing else: no other state, no profit.
+   tables, so whoever opens this page reads one branch's counts and sums at a time and nothing else: no profit.
    ZP-15 (19 Nov 2026): "i dont like the big white gaps between graphs ... imagine yourself as Giorgi ... split morning
    and afternoon jobs and give some analysis on that too ... claims and stuff like this here too - so he can get an
    understanding on problematic jobs he had". Two new chapters, Crews (morning vs afternoon jobs; an afternoon job is
@@ -16,7 +21,12 @@
 (() => {
   const esc = s => RSC.esc(s == null ? "" : String(s));
   // module-level: a re-render keeps the picks. ZP-19: `from` = the period's first month ("" = the same as `month`)
-  const S = { data: null, err: "", month: "", from: "", shut: new Set(), all: new Set() };
+  const S = { data: null, err: "", month: "", from: "", shut: new Set(), all: new Set(), state: "CT", cache: {} };
+  /* the branches the picker offers when the bridge does not list them (it does: `states`); CT is picked on open */
+  const BRANCHES = [["NJ", "New Jersey"], ["PA", "Pennsylvania"], ["NY", "New York"], ["CT", "Connecticut"],
+                    ["DE", "Delaware"], ["MD", "Maryland"], ["MA", "Massachusetts"], ["VA", "Virginia"]];
+  const branchList = () => (S.data && S.data.states && S.data.states.length) ? S.data.states.map(b => [b.code, b.name]) : BRANCHES;
+  const branchName = st => ((branchList().find(b => b[0] === st) || [])[1]) || st;
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const MONL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const mShort = k => MON[+k.slice(5, 7) - 1] + " " + k.slice(0, 4);
@@ -227,6 +237,7 @@
     const hl = one ? "the picked month is highlighted" : "the picked months are highlighted";
     const last12 = months.filter(x => x <= k).slice(-12).map(monthOf);
     const asOf = `Moveboard to ${day(d.as_of.moveboard)} · closings to ${day(d.as_of.closings)}`;
+    const BR = d.state || S.state, BRN = d.state_name || branchName(BR);   // the picked branch: "CT", "Connecticut"
 
     // ZP-15: this month's jobs and the last 12 months', for the summary's brief and chapters 02-03
     const k12 = months.filter(x => x <= k).slice(-12);
@@ -241,7 +252,7 @@
       { id: "leads", l: "Leads", v: fmtN(M.leads), f: o => o.leads, good: true },
       { id: "rate", l: "Booking rate", v: pct(M.rate), f: o => o.rate, good: true, isRate: true },
       { id: "avg", l: "Average job", v: M.avg != null ? money(M.avg) : "—", f: o => o.avg, good: true },
-      { id: "spend", l: "Ad spend in CT", v: M.hasSpend ? money(M.spend) : "—", f: o => o.hasSpend ? o.spend : null, good: null },
+      { id: "spend", l: "Ad spend in " + BR, v: M.hasSpend ? money(M.spend) : "—", f: o => o.hasSpend ? o.spend : null, good: null },
       { id: "perjob", l: "Ad spend per job", v: M.perJob != null ? money(M.perJob) : "—", f: o => o.perJob, good: false },
       { id: "roas", l: "Revenue per $1 of ads", v: M.roas != null ? money2(M.roas) : "—", f: o => o.roas, good: true },
     ];
@@ -262,8 +273,8 @@
       ${t.extra ? `<div class="ctr-note">${esc(t.extra)}</div>` : ""}<div class="ctr-spark" data-spark="${t.id}"></div></div>`).join("") + `</div>`;
     const better = TILES.filter(t => t.good === true && hasLY && t.f(M) != null && t.f(LY) != null && t.f(M) > t.f(LY)).length;
     const counted = TILES.filter(t => t.good === true && hasLY && t.f(M) != null && t.f(LY) != null).length;
-    const say = `${running ? "So far in" : "In"} ${esc(lab)}, CT had <b>${fmtN(M.leads)}</b> leads and booked <b>${fmtN(M.b)}</b> (${pct(M.rate)} of qualified),
-      did <b>${fmtN(M.jobs)}</b> jobs for <b>${money(M.rev)}</b>${M.hasSpend ? `, and we spent <b>${money(M.spend)}</b> on ads placed in CT` : ""}.`
+    const say = `${running ? "So far in" : "In"} ${esc(lab)}, ${esc(BR)} had <b>${fmtN(M.leads)}</b> leads and booked <b>${fmtN(M.b)}</b> (${pct(M.rate)} of qualified),
+      did <b>${fmtN(M.jobs)}</b> jobs for <b>${money(M.rev)}</b>${M.hasSpend ? `, and we spent <b>${money(M.spend)}</b> on ads placed in ${esc(BR)}` : ""}.`
       + (M.jn ? ` The jobs earned <b>${fmtN(M.rv)}</b> reviews that count: <b>${per100(M.rv, M.jn)}</b> per 100 jobs${M.coJobs ? ` (the whole company ${per100(M.coRv, M.coJobs)})` : ""}.` : "")
       + (counted && !running ? ` ${better} of ${counted} headline numbers are better than ${esc(lyLab)}.` : "");
     // what changed most vs the month before: the biggest moves by source, in revenue and in leads
@@ -285,7 +296,7 @@
       <div class="rs-tablewrap"><table class="rs-table ctr-tight"><thead><tr><th></th>` + glanceCols.map((c, i) => `<th class="num">${esc(c.lab)}${i === 0 ? (running ? " (so far)" : "") : ""}</th>`).join("") + `</tr></thead><tbody>`
       + gl("Leads", c => fmtN(c.leads)) + gl("Booked", c => fmtN(c.b)) + gl("Booking rate", c => pct(c.rate), "booked ÷ leads without bad leads")
       + gl("Jobs done", c => fmtN(c.jobs)) + gl("Revenue", c => money(c.rev)) + gl("Average job", c => c.avg != null ? money(c.avg) : "—")
-      + gl("Ad spend placed in CT", c => c.hasSpend ? money(c.spend) : "—") + gl("Ad spend per lead", c => c.perLead != null ? money(c.perLead) : "—")
+      + gl("Ad spend placed in " + esc(BR), c => c.hasSpend ? money(c.spend) : "—") + gl("Ad spend per lead", c => c.perLead != null ? money(c.perLead) : "—")
       + gl("Ad spend per job done", c => c.perJob != null ? money(c.perJob) : "—")
       + gl("Reviews per 100 jobs", c => c.jn ? per100(c.rv, c.jn) : "—", "reviews that count")
       + gl("Bad reviews per 100 jobs", c => c.jn ? per100(c.nr, c.jn) : "—") + `</tbody></table></div></div>`;
@@ -312,7 +323,7 @@
         + `<td class="num">${pctOf(c.am.late, c.am.n)}</td><td class="num">${pctOf(c.pm.late, c.pm.n)}</td></tr>`; }).join("") + `</tbody></table></div></div>`;
     const cmpRow = (l, f) => `<tr><td>${l}</td><td class="num">${f(CY.am)}</td><td class="num">${f(CY.pm)}</td><td class="num">${f(CY.none)}</td></tr>`;
     const says = [];
-    if (CY.am.n + CY.pm.n) says.push(`Afternoon jobs are <b>${pctOf(CY.pm.n, CY.am.n + CY.pm.n)}</b> of CT's jobs with an arrival record (${fmtN(CY.pm.n)} of ${fmtN(CY.am.n + CY.pm.n)}).`);
+    if (CY.am.n + CY.pm.n) says.push(`Afternoon jobs are <b>${pctOf(CY.pm.n, CY.am.n + CY.pm.n)}</b> of ${esc(BR)}'s jobs with an arrival record (${fmtN(CY.pm.n)} of ${fmtN(CY.am.n + CY.pm.n)}).`);
     if (CY.am.bill && CY.pm.bill) says.push(`An afternoon job bills <b>${money(CY.pm.bill)}</b> on average, a morning job ${money(CY.am.bill)}${CY.pm.bill < CY.am.bill ? ": the afternoon slot gets the smaller moves" : ""}.`);
     if (CY.am.n && CY.pm.n) says.push(`Late arrivals: ${pctOf(CY.am.late, CY.am.n)} of morning jobs, ${pctOf(CY.pm.late, CY.pm.n)} of afternoon jobs.`);
     if (CY.am.n) says.push(`Claims: ${per100(CY.am.cl, CY.am.n)} per 100 morning jobs, ${per100(CY.pm.cl, CY.pm.n)} per 100 afternoon jobs and ${per100(CY.none.cl, CY.none.n)} per 100 long-distance and unlogged jobs.`);
@@ -346,7 +357,7 @@
     yrJobs.forEach(r => { (fmG[r.fm] = fmG[r.fm] || []).push(r); });
     const fmList = Object.keys(fmG).map(f => ({ f, st: crewStats(fmG[f]).all, pm: fmG[f].filter(r => r.ch === 1).length, rf: sum(fmG[f], "rf_amt") }))
       .sort((a, b) => b.st.n - a.st.n);
-    const fmCard = `<div class="ctr-card"><h4>By foreman, last 12 months</h4><div class="ctr-cs">the CT jobs each foreman led · ${esc(mShort(k12[0]))} – ${esc(mShort(k))}</div>
+    const fmCard = `<div class="ctr-card"><h4>By foreman, last 12 months</h4><div class="ctr-cs">the ${esc(BR)} jobs each foreman led · ${esc(mShort(k12[0]))} – ${esc(mShort(k))}</div>
       <div class="rs-tablewrap"><table class="rs-table ctr-tight"><thead><tr><th>Foreman</th><th class="num">Jobs</th><th class="num">Afternoon</th><th class="num">Late</th>`
       + `<th class="num">Over an hour</th><th class="num">Reviews per 100</th><th class="num">Claims</th><th class="num">Refunds</th><th class="num">Bad reviews</th><th class="num">Average bill</th></tr></thead><tbody>`
       + capRows("fm", fmList, 10).map(x => `<tr><td>${esc(x.f)}</td><td class="num">${fmtN(x.st.n)}</td><td class="num">${fmtN(x.pm)}</td><td class="num">${pctOf(x.st.late, x.st.n)}</td>`
@@ -387,7 +398,7 @@
       o.leads += +r.leads || 0; o.q += +r.q || 0; o.b += +r.b || 0; });
     const reps = Object.values(repG).sort((a, b) => b.q - a.q || b.leads - a.leads);
     const repsT = reps.reduce((a, r) => ({ leads: a.leads + r.leads, q: a.q + r.q, b: a.b + r.b }), { leads: 0, q: 0, b: 0 });
-    const repsHtml = `<div class="ctr-card"><h4>Booking rate by rep in CT</h4><div class="ctr-cs">${esc(lab)} · the rep assigned in MoveBoard</div>`
+    const repsHtml = `<div class="ctr-card"><h4>Booking rate by rep in ${esc(BR)}</h4><div class="ctr-cs">${esc(lab)} · the rep assigned in MoveBoard</div>`
       + (!reps.length ? '<div class="ctr-note">No leads ' + thatP + '.</div>' : `<div class="rs-tablewrap"><table class="rs-table ctr-tight"><thead><tr><th>Rep</th><th class="num">Leads</th><th class="num">Qualified</th><th class="num">Booked</th><th class="num">Booking rate</th></tr></thead><tbody>`
         + capRows("reps", reps, 8).map(r => `<tr><td>${esc(r.rep)}</td><td class="num">${fmtN(r.leads)}</td><td class="num">${fmtN(r.q)}</td><td class="num">${fmtN(r.b)}</td><td class="num">${pct(rate(r.b, r.q))}</td></tr>`).join("")
         + `<tr class="ctr-tot"><td>All reps</td><td class="num">${fmtN(repsT.leads)}</td><td class="num">${fmtN(repsT.q)}</td><td class="num">${fmtN(repsT.b)}</td><td class="num">${pct(rate(repsT.b, repsT.q))}</td></tr></tbody></table></div>${moreBtn("reps", reps.length, 8)}`) + `</div>`;
@@ -414,7 +425,7 @@
     const yr = k.slice(0, 4), yms = months.filter(x => x.slice(0, 4) === yr).map(monthOf);
     const tot = yms.reduce((a, o) => ({ leads: a.leads + o.leads, q: a.q + o.q, b: a.b + o.b, jobs: a.jobs + o.jobs, rev: a.rev + o.rev, spend: a.spend + o.spend }), { leads: 0, q: 0, b: 0, jobs: 0, rev: 0, spend: 0 });
     const byMonth = `<div class="ctr-card"><h4>Month by month, ${esc(yr)}</h4><div class="ctr-cs">${hl}</div><div class="rs-tablewrap"><table class="rs-table ctr-tight"><thead><tr><th>Month</th><th class="num">Leads</th><th class="num">Booked</th>`
-      + `<th class="num">Booking rate</th><th class="num">Jobs done</th><th class="num">Revenue</th><th class="num">Ad spend in CT</th><th class="num">Spend per job</th></tr></thead><tbody>`
+      + `<th class="num">Booking rate</th><th class="num">Jobs done</th><th class="num">Revenue</th><th class="num">Ad spend in ${esc(BR)}</th><th class="num">Spend per job</th></tr></thead><tbody>`
       + yms.map(o => `<tr${inP(o.k) ? ' class="ctr-on"' : ""}><td>${esc(MON[+o.k.slice(5, 7) - 1])}${o.k === cur ? '<span class="ctr-subt">so far</span>' : ""}</td>`
         + `<td class="num">${fmtN(o.leads)}</td><td class="num">${fmtN(o.b)}</td><td class="num">${pct(o.rate)}</td><td class="num">${fmtN(o.jobs)}</td>`
         + `<td class="num">${money(o.rev)}</td><td class="num">${o.hasSpend ? money(o.spend) : "—"}</td><td class="num">${o.perJob != null ? money(o.perJob) : "—"}</td></tr>`).join("")
@@ -427,10 +438,10 @@
     /* 04 MARKETING: spend by channel, spend per lead and per job over 12 months, postcards in CT */
     const sp = groupSrc(d.spend.filter(r => inP(r.mo)).map(r => ({ src: r.fam, spend: r.spend })), ["spend"]).filter(r => Math.abs(r.spend) >= 0.5).sort((a, b) => b.spend - a.spend);
     const unpl = sum((d.unplaced || []).filter(r => inP(r.mo)), "spend");
-    const spendHtml = `<div class="ctr-card"><h4>Ad spend placed in CT, by channel</h4><div class="ctr-cs">${esc(lab)}</div>` + (!sp.length ? `<div class="ctr-note">No ad spend is placed in CT for ${esc(lab)} yet.</div>`
+    const spendHtml = `<div class="ctr-card"><h4>Ad spend placed in ${esc(BR)}, by channel</h4><div class="ctr-cs">${esc(lab)}</div>` + (!sp.length ? `<div class="ctr-note">No ad spend is placed in ${esc(BR)} for ${esc(lab)} yet.</div>`
       : `<div class="rs-tablewrap"><table class="rs-table ctr-tight"><thead><tr><th>Channel</th><th class="num">Spend</th><th class="num">Share</th></tr></thead><tbody>`
         + sp.map(r => `<tr><td>${esc(r.src)}</td><td class="num">${money(r.spend)}</td><td class="num">${M.spend ? Math.round(r.spend / M.spend * 100) + "%" : "—"}</td></tr>`).join("")
-        + `<tr class="ctr-tot"><td>Placed in CT</td><td class="num">${money(M.spend)}</td><td class="num">100%</td></tr></tbody></table></div>`
+        + `<tr class="ctr-tot"><td>Placed in ${esc(BR)}</td><td class="num">${money(M.spend)}</td><td class="num">100%</td></tr></tbody></table></div>`
         + (unpl > 0 ? `<div class="ctr-note">Left out: ${money(unpl)} of company-wide spend ${thatP} that no state can be given (Meta, Reddit and the like).</div>` : "")) + `</div>`;
     const effHtml = `<div class="ctr-card"><h4>What the spend returns</h4><div class="ctr-cs">the last 12 months</div><div class="rs-tablewrap"><table class="rs-table ctr-tight"><thead><tr><th>Month</th><th class="num">Spend</th><th class="num">Per lead</th><th class="num">Per job</th><th class="num">Revenue per $1</th></tr></thead><tbody>`
       + last12.map(o => `<tr${inP(o.k) ? ' class="ctr-on"' : ""}><td>${esc(mShort(o.k))}</td><td class="num">${o.hasSpend ? money(o.spend) : "—"}</td><td class="num">${o.perLead != null ? money(o.perLead) : "—"}</td>`
@@ -441,7 +452,7 @@
     const pcNow = pcSum(k0, k), pcLy = pcSum(ly0, ly);
     const pcRow = (l, r) => !r ? `<tr><td>${esc(l)}</td><td class="num" colspan="6">no post cards on file</td></tr>`
       : `<tr><td>${esc(l)}</td><td class="num">${fmtN(r.mailed)}</td><td class="num">${money(r.spent)}</td><td class="num">${fmtN(r.leads)}</td><td class="num">${fmtN(r.jobs)}</td><td class="num">${money(r.rev)}</td><td class="num">${r.spent ? money2(r.rev / r.spent) : "—"}</td></tr>`;
-    const pcHtml = `<div class="ctr-card"><h4>Post cards in CT</h4><div class="ctr-cs">mailed, their cost, and what came back</div><div class="rs-tablewrap"><table class="rs-table ctr-tight"><thead><tr><th></th><th class="num">Mailed</th><th class="num">Cost</th><th class="num">Leads</th><th class="num">Jobs</th><th class="num">Revenue</th><th class="num">Per $1</th></tr></thead><tbody>`
+    const pcHtml = `<div class="ctr-card"><h4>Post cards in ${esc(BR)}</h4><div class="ctr-cs">mailed, their cost, and what came back</div><div class="rs-tablewrap"><table class="rs-table ctr-tight"><thead><tr><th></th><th class="num">Mailed</th><th class="num">Cost</th><th class="num">Leads</th><th class="num">Jobs</th><th class="num">Revenue</th><th class="num">Per $1</th></tr></thead><tbody>`
       + pcRow(pShort(k0, k), pcNow) + (hasLY ? pcRow(lyLab, pcLy) : "") + `</tbody></table></div><div class="ctr-note">Cost of mailed = cards × their unit cost (Post Card Expenditure). Leads and jobs by the state on the lead.</div></div>`;
     const s06 = secHtml(5, `<div class="ctr-two"><div class="ctr-stack">${spendHtml}${pcHtml}</div>${effHtml}</div>`);
 
@@ -461,9 +472,11 @@
     })();
     const s07 = secHtml(6, outHtml);
 
-    const how = `<h3>What this page shows</h3><p>Connecticut's month for Zip to Zip, laid out like the Monthly Report: the leads that came in,
-        how many booked, the jobs done and what they billed, the advertising spend placed in CT, and the month ahead. Profit, margin
-        and pay are not on this page. CT is the move's pickup state.</p>
+    const how = `<h3>What this page shows</h3><p>One branch's month for Zip To Zip Moving, now ${esc(BRN)} (${esc(BR)}), laid out like the
+        Monthly Report: the leads that came in, how many booked, the jobs done and what they billed, the advertising spend placed
+        in the branch, and the month ahead. Profit, margin and pay are not on this page.</p>
+      <h3>The branch</h3><p>A branch is the move's pickup state. The page opens on Connecticut (CT); pick another branch with
+        Branch at the top right. Every number on the page then belongs to that branch.</p>
       <h3>The tiles</h3><p>Each number against the same month last year and the month before; the bars under it are its last 12 months,
         the picked month in green. For the running month there is no year-on-year chip: the month isn't finished.</p>
       <h3>Several months</h3><p>Pick From and To to merge months (ZP-19): every number then sums those months and is compared with
@@ -480,29 +493,33 @@
         deadline, and over an hour late. Long-distance jobs have no arrival window, so they count under "no arrival record".</p>
       <h3>Problem jobs</h3><p>A job with a claim (the Claims board), a late arrival, a refund (the refunds list, with its dollars) or a bad
         review (the negative-review board), matched by the job's request number. Each line names the customer and the foreman, and the
-        foreman table counts the last 12 months of CT jobs each foreman led (his picks, 19 Nov 2026).</p>
+        foreman table counts the last 12 months of the branch's jobs each foreman led (his picks, 19 Nov 2026).</p>
       <h3>Reviews</h3><p>Reviews that count: 4-5 stars on a counted platform, matched to the job by its request number, the same rule
-        as Review Performance (ZP-20). Per 100 jobs = those reviews on the period's CT jobs (first days) &times; 100 &divide; the jobs.
+        as Review Performance (ZP-20). Per 100 jobs = those reviews on the period's ${esc(BR)} jobs (first days) &times; 100 &divide; the jobs.
         Reviews come in days after a move, so the newest weeks read low until they arrive. "Whole company" is every state's jobs
         the same way. Bad reviews per 100 jobs are the negative-review board's, as in Problem jobs.</p>
-      <h3>Reps</h3><p>The rep assigned to the lead in Moveboard, with that rep's leads, qualified leads and bookings in CT.</p>
+      <h3>Reps</h3><p>The rep assigned to the lead in Moveboard, with that rep's leads, qualified leads and bookings in ${esc(BR)}.</p>
       <h3>Jobs and revenue</h3><p>Jobs done in the month, from the closing sheets, each move counted once. Revenue is the closing's
         Total Bill. Local = Local Moving; long distance = every other moving type.</p>
-      <h3>Ad spend in CT</h3><p>The advertising ledger, placed by state: Google Ads by its own state report, Yelp by its CT account,
-        Thumbtack by the leads it charged for, Google Local and Angi by their share of leads from CT, post cards by their label.
+      <h3>Ad spend in ${esc(BR)}</h3><p>The advertising ledger, placed by state: Google Ads by its own state report, Yelp by the state's
+        account, Thumbtack by the leads it charged for, Google Local and Angi by their share of leads from the state, post cards by their label.
         Spend no state can be given (Meta, Reddit and the like) is left out, and its amount is said under the channel table.</p>
       <h3>Outlook</h3><p>The jobs on the calendar today, as in Month Outlook: done jobs at their bill (or the calendar estimate when
         the closing sheet is not filed yet), and jobs still ahead at the calendar's cash total &times; the usual increase to the
         final bill.</p><p>Data: ${esc(asOf)}.</p>`;
     host.innerHTML = `<div class="ctr-wrap">
-      ${RSC.pageHeadHtml({ title: "CT Branch Report", key: "ct-report", sub: "Connecticut's monthly review: leads, bookings, jobs, revenue and what we spend on ads.", chip: asOf, how })}
-      <div class="ctr-cover"><div><h2>Report for ${esc(lab)}${running ? " (so far)" : ""}</h2><div class="ctr-sub">${one ? "Monthly review" : n + "-month review"} · Connecticut · Zip To Zip Moving</div></div>
-        <div class="ctr-step"><button type="button" class="rs-btn" data-step="-1" aria-label="${one ? "Month" : "Period"} before">‹</button><div id="ctrFrom"></div><div id="ctrMonth"></div>
+      ${RSC.pageHeadHtml({ title: "Branch Owner Reports", key: "ct-report", sub: BRN + "'s monthly review: leads, bookings, jobs, revenue and what we spend on ads.", chip: asOf, how })}
+      <div class="ctr-cover"><div><h2>Report for ${esc(lab)}${running ? " (so far)" : ""}</h2><div class="ctr-sub">${one ? "Monthly review" : n + "-month review"} · ${esc(BRN)} · Zip To Zip Moving</div></div>
+        <div class="ctr-step"><div id="ctrState"></div><button type="button" class="rs-btn" data-step="-1" aria-label="${one ? "Month" : "Period"} before">‹</button><div id="ctrFrom"></div><div id="ctrMonth"></div>
         <button type="button" class="rs-btn" data-step="1" aria-label="${one ? "Month" : "Period"} after"${k >= cur ? " disabled" : ""}>›</button><button type="button" class="rs-btn" id="ctrPrint">Print</button></div></div>
       <nav class="ctr-nav" aria-label="Chapters">${CHAPTERS.map(([n, t]) => `<a href="#" data-go="${n}"><b>${n}</b>${esc(t)}</a>`).join("")}</nav>
       ${s01}${s02}${s03}${s04}${s05}${s06}${s07}
     </div>`;
     const opts = months.slice().reverse().map(x => ({ v: x, l: mLong(x) + (x === cur ? " (so far)" : "") }));
+    // 29 Nov 2026 (ZTZ-44): the branch, CT when the page opens; a pick reads that branch's months (kept for the visit)
+    RSC.localSelect(host.querySelector("#ctrState"), { label: "Branch", required: true, value: BR,
+      values: branchList().map(([c, nm]) => ({ v: c, l: c + " · " + nm })),
+      onChange: v => { if (v && v !== S.state) { S.state = v; load(host); } } });
     // ZP-19: From and To. A From after To makes it one month; From = To is one month
     RSC.localSelect(host.querySelector("#ctrFrom"), { label: "From", required: true, values: opts, value: k0,
       onChange: v => { if (v >= S.month) { S.month = v; S.from = ""; } else S.from = v; render(host); } });
@@ -538,25 +555,35 @@
                     y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { precision: 0 } } } } }));
     }
   }
-  registerPage({
-    id: "ct-report",
-    group: "branch-reports",
-    title: "CT Branch Report",
-    async render(host) {
-      injectStyle();
-      host.innerHTML = RSC.loadingHtml("CT Branch Report", "Reading CT's months…");
+  /* read the picked branch (S.state) through /api/_ct?state=, once per branch per visit, then draw it */
+  async function load(host) {
+    const st = S.state;
+    if (!S.cache[st]) {
+      host.innerHTML = RSC.loadingHtml("Branch Owner Reports", "Reading " + branchName(st) + "'s months…");
       try {
-        S.data = await ZTZ.api("/api/_ct");
+        S.cache[st] = await ZTZ.api("/api/_ct?state=" + encodeURIComponent(st));
         S.err = "";
       } catch (e) {
         S.err = String(e && e.message || e);
       }
-      if (!S.data) {
-        host.innerHTML = RSC.pageHeadHtml({ title: "CT Branch Report", key: "ct-report" })
-          + RSC.emptyHtml({ title: "The CT report could not load", body: S.err.slice(0, 200) });
-        return;
-      }
-      render(host);
+      if (st !== S.state) return;   // another branch was picked meanwhile; its own load draws the page
+    }
+    S.data = S.cache[st] || null;
+    if (!S.data) {
+      host.innerHTML = RSC.pageHeadHtml({ title: "Branch Owner Reports", key: "ct-report" })
+        + RSC.emptyHtml({ title: "The " + branchName(st) + " report could not load", body: S.err.slice(0, 200) });
+      return;
+    }
+    render(host);
+  }
+  registerPage({
+    id: "ct-report",
+    group: "company",
+    title: "Branch Owner Reports",
+    async render(host) {
+      injectStyle();
+      S.cache = {};   // opening the page reads fresh numbers, as before; the cache only serves switching branches
+      await load(host);
     },
   });
 })();

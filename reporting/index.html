@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="4e345ae46a330aaabd360e6da9725bf64cbb9ad7">
+<meta name="ztz-ref" content="0b112e514e8cb8444a3cfd9bdd59b4568431c630">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -218,8 +218,8 @@ const GROUPS = [
   // Shift Supervisors (2026-11-13, ZTZ-92, his ask): the two shift supervisors' group, one shared login (info@ for
   // now) and one page, Customer Lookup. The group auto-hides for everyone else, like every other group.
   { key: "shift-supervisors", title: "Shift Supervisors" },
-  // Branch Reports (2026-11-15, ZTZ-44): the CT Branch Report, for the CT branch owner once Tornike grants it.
-  { key: "branch-reports", title: "Branch Reports" },
+  // Branch Reports (2026-11-15, ZTZ-44) held the CT Branch Report alone; gone 2026-11-29, when the page moved to
+  // Company Overview as Branch Owner Reports (his words: "Move it to company overview, and call it Branch Owner Reports").
   // Support was deleted 2026-09-23: every page it held was a retired slice, so it was empty.
   // Tech Team (2026-09-10): the ERP work and the website plumbing. IT Requests was removed
   // 2026-09-23. The group is ADMIN-ONLY until somebody is given the "tech" tile, and that
@@ -288,6 +288,10 @@ const GROUP_OVERRIDE = {
   "quick-responses": "marketing-automations",
   // Company Overview
   "monthly-report": "company", "seasonal-report": "company", "analysis-by-category": "company",
+  // Branch Owner Reports (was the CT Branch Report, ZTZ-44; moved here 2026-11-29, his words: "Move it to company
+  // overview, and call it Branch Owner Reports and have default preselected filter for CT"): one branch's month by
+  // month, spend + activity, no profit. Everyone who holds Company Overview opens it (his choice)
+  "ct-report": "company",
   // Seasonal Planning lives in Company Overview ONLY (his call 2026-09-29: "only have it in
   // overview") so the colleagues who hold that group can open it
   "area-plan": "company",
@@ -324,8 +328,6 @@ const GROUP_OVERRIDE = {
   "review-map": "reviews", "competitor-map": ["reviews", "marketing"],
   // SHIFT SUPERVISORS (13 Nov 2026, ZTZ-92): one search over the leads and the calls
   "customer-lookup": "shift-supervisors",
-  // CT BRANCH REPORT (15 Nov 2026, ZTZ-44): CT's month by month for its branch owner, spend + activity, no profit
-  "ct-report": "branch-reports",
 };
 const groupsOf = p => { const g = GROUP_OVERRIDE[p.id] || p.group;
   return Array.isArray(g) ? g : [g]; };
@@ -346,7 +348,7 @@ const NAV_ORDER = {
   "data-quality": 2, "refresh-log": 1, "general-settings": 3, "general-tables": 4, "admin-users": 5,
   "admin-activity": 5.5,
   "customer-lookup": 1,
-  "ct-report": 1,
+  "ct-report": 1.2,   // Company Overview: right after the Monthly Report it mirrors, for one branch
   "marketing-overview": 6.5, "partnership-strategy": 6.55, "target-map": 6.6, "source-report": 7, "marketing-roi": 7.1, "source-trace": 8, "meta-referrals": 10, "referral-candidates": 11, "quick-responses": 11.5, "jobs-by-area": 12,
   "relocation-trends": 13, "census-data": 13.2, "organic-search": 13.3, "angi-funnel": 13.5, "utm-campaigns": 13.7, "promised-reviews": 14, "birdeye-sends": 14.2, "photoshoot": 14.4,
 };
@@ -925,7 +927,7 @@ const PAGE_DATASETS = {
   "fixed-costs": [],     // its own month picker; the payments come through /api/_fixed (ZTZ-88)
   "pre-payroll": [],     // its own date range; the rows come through /api/_prepay (ZTZ-114)
   "customer-lookup": [], // its own search; the leads and calls come through /api/_lookup (ZTZ-92)
-  "ct-report": [],       // its own month picker; CT's counts and sums come through /api/_ct (ZTZ-44)
+  "ct-report": [],       // its own branch and month pickers; the branch's counts and sums come through /api/_ct (ZTZ-44)
   "bonus-system": [],    // its own year tabs; no global bar
   "yoy-diff": ["closing"],
   "leads-analysis": ["moveboard"],
@@ -1443,7 +1445,7 @@ const NAV_TITLES = {
   "fixed-costs": "Fixed Costs",
   "pre-payroll": "Pre-payroll Check",
   "customer-lookup": "Customer Lookup",
-  "ct-report": "CT Branch Report",
+  "ct-report": "Branch Owner Reports",
   "bonus-system": "Bonus System",
   "insights": "Recommendations",
   "financial-overview": "Financial Overview",
@@ -1519,7 +1521,7 @@ const SEARCH_ALIASES = {
   "pre-payroll": "pre-payroll payroll check closing mistakes sales person commission crew wages entered twice duplicate carrier sandro gvantsa",
   "fixed-costs": "fixed costs monthly payments schedule left to pay paid due financing loan toyota rent lease insurance cash bank",
   "customer-lookup": "customer lookup search find lead customer phone job number email calls texts transcripts shift supervisors",
-  "ct-report": "ct connecticut branch report branch owner giorgi kolbaia leads booked booking rate jobs revenue ad spend per lead per job month",
+  "ct-report": "branch owner reports branch report ct connecticut nj new jersey pa pennsylvania ny new york ma massachusetts md maryland de delaware va virginia state giorgi kolbaia leads booked booking rate jobs revenue ad spend per lead per job month",
   "analysis-by-category": "analysis by category custom breakdown categories explorer yoy diff year over year comparison annual vs last year",
   // ("insights" hidden for now — Tornike 2026-07-13: recommendations page needs rework)
   // Sales
@@ -2173,7 +2175,7 @@ const REPORT_LABELS = {
   "fixed-costs": "Fixed Costs (monthly payments: paid, left to pay, matched to the bank)",
   "pre-payroll": "Pre-payroll Check (closing rows that disagree with the calendar, the contract or the carrier post)",
   "customer-lookup": "Customer Lookup (leads, calls and transcripts; quote and final bill only)",
-  "ct-report": "CT Branch Report (CT leads, jobs, revenue and ad spend; no profit)",
+  "ct-report": "Branch Owner Reports (one branch's leads, jobs, revenue and ad spend; CT first; no profit)",
   "insights": "Insights & Recommendations",
   // Sales
   "sales-funnel": "Lead Funnel & Conversion",
@@ -2260,7 +2262,7 @@ const ACL_DEPTS = [
   // plus the capability ids that exist today (hr-responses, explorer). `work` and
   // `things-to-do` used to sit in all nine lists, so every user got the Tech Team group.
   // check_acl_mirror.py fails when a list differs from the group OR from DEPT_REPORTS.
-  { id: "company",   label: "Company Overview", icon: "spark",     reports: ["monthly-report", "seasonal-report", "area-plan", "area-review", "analysis-by-category"] },
+  { id: "company",   label: "Company Overview", icon: "spark",     reports: ["monthly-report", "ct-report", "seasonal-report", "area-plan", "area-review", "analysis-by-category"] },
   { id: "sales",     label: "Sales",            icon: "funnel",    reports: ["sales-command", "sales-roster", "sales-of-the-month", "support-of-the-month", "demand-analysis", "conversations", "sales-trackers", "estimate-accuracy"] },
   { id: "marketing", label: "Marketing",        icon: "megaphone", reports: ["marketing-overview", "target-map", "partnership-strategy", "source-report", "marketing-roi", "source-trace", "jobs-by-area", "relocation-trends", "organic-search"] },
   // granted on its own, and ALSO by holding Marketing (DEPT_IMPLIES)
@@ -2278,8 +2280,6 @@ const ACL_DEPTS = [
   { id: "tech",      label: "Tech Team",        icon: "sliders",   reports: ["utm-campaigns", "census-data"] },
   // Shift Supervisors (2026-11-13, ZTZ-92): Customer Lookup only. MUST mirror DEPT_REPORTS["shift-supervisors"].
   { id: "shift-supervisors", label: "Shift Supervisors", icon: "search", reports: ["customer-lookup"] },
-  // Branch Reports (2026-11-15, ZTZ-44): the CT Branch Report only. MUST mirror DEPT_REPORTS["branch-reports"].
-  { id: "branch-reports", label: "Branch Reports", icon: "pin", reports: ["ct-report"] },
   { id: "explorer",  label: "Data Explorer — the separate Data Management app", icon: "archive", reports: ["explorer"] },
 ];
 /* A department that ALSO grants other departments, permanently, for today's holders and
@@ -2551,10 +2551,10 @@ registerPage({
 <script src="pages/things-to-do.js?v=5"></script>
 <script src="pages/bugs-requests.js?v=2"></script>
 <script src="pages/budget-planner.js?v=2"></script>
-<script src="pages/watchers.js?v=3"></script>
+<script src="pages/watchers.js?v=4"></script>
 <script src="pages/conversations.js?v=15"></script>
 <script src="pages/customer-lookup.js?v=2"></script>
-<script src="pages/ct-report.js?v=5"></script>
+<script src="pages/ct-report.js?v=6"></script>
 <script src="pages/source-trace.js?v=32"></script>
 <script src="pages/marketing-overview.js?v=42"></script>
 <script src="pages/roi-core.js?v=3"></script>

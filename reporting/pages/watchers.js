@@ -7,7 +7,10 @@
    /api/_watch (bridge/watchers.py). A decided card is quiet until its money grows by half, or for 90 days at
    most; the loader's Monday Slack DM uses the same rule (watchers.quiet in src/watchers.py).
    It lives in Financial (his word, 23 Nov 2026: "take it to financial group"): the Financial group sees it and
-   decides its cards, admins too. No customer names anywhere: cards name trucks, sources, feeds and staff. */
+   decides its cards, admins too. No customer names anywhere: cards name trucks, sources, feeds, carriers and staff.
+   OWNERS AND ASSIGNEES (ZTZ-148, 28 Nov 2026, Gvantsa: every watcher needs its own owner, and whatever it raises
+   needs an assignee): the Owners view sets one owner per watcher (rule), each card has an assignee; both are
+   portal people who can open this page, both start empty, both go through /api/_watch like the decisions. */
 (() => {
   const DS = {
     watch_alert: { table: "mart_watch_alert", cols: ["Key", "Group", "Rule", "Subject", "Company", "Severity",
@@ -23,7 +26,7 @@
     T1: "A truck we pay for isn't working: parked (Damaged, Potential) and no job for 21 days, or active and no job for 21 days (red at 45 only if we rented trucks meanwhile).",
     T2: "A truck earns under a third of the middle truck, per day in service (trucks only; a two-truck job's bill is split).",
     T3: "We rented trucks on days when one of our working trucks was free (the newest month the bank data covers); the money is that avoidable share.",
-    T4: "The fleet list is out of date: Sold but insurance still listed, Damaged but doing jobs, a registration or insurance date passed.",
+    T4: "The fleet list is out of date: Sold trucks still listing insurance (one card for them all), Damaged but doing jobs, a registration or insurance date passed.",
     L1: "A lead source with $500+ spent in 60 days and no job from it (sources first paid under 75 days ago are left out).",
     L2: "A lead source under $2 back per $1 over 90 days (red), $2-$3 (amber). About half of a bill is left after crew, truck, fuel and commission.",
     L3: "A lead source's cost per job is up 50%+ on the same 90 days a year earlier (10+ jobs in both).",
@@ -32,7 +35,7 @@
     D3: "The bank data the spend, rentals and returns are judged on is 35+ days old (red at 50).",
     // phase 2 (22 Nov 2026): Fable's loophole watchers, src/watch_more.py. Job rules judge the days up to the last closing.
     C1: "Cash collected and not handed in, per foreman (Money Not Received): red at 30 days old or $5,000 held.",
-    C2: "Delivered carrier jobs whose balance is bigger than what the carrier was paid, or with no carrier payment recorded.",
+    C2: "Per carrier, on delivered jobs 30+ days after pickup that the sheet doesn't mark Paid: the balance it collected minus its fee, netted (red at $2,000); jobs with no carrier fee; jobs with no carrier and no trip.",
     C3: "Calendar jobs that never got a closing sheet; Money Flow jobs with no contract, no closing, or not in balance.",
     C4: "Jobs that got the cash price but paid mostly by card.",
     P1: "Discounts above 20% of the job, per foreman and per rep, 30 days: red at $1,500 or twice the team's rate.",
@@ -55,7 +58,8 @@
     A1: "A paid source's leads that nobody reached at all (no call, no answered call or text), 5%+.",
     B1: "A recurring charge group up 30%+ on its 3-month average, with any new vendors.",
   };
-  const S = { view: "open", group: "", rows: null, dec: null, today: null, err: "", busy: "", edit: null };
+  const S = { view: "open", group: "", rows: null, dec: null, today: null, err: "", busy: "", edit: null,
+    owners: {}, assign: {}, people: [], peopleReady: false, pick: null };
 
   const esc = s => RSC.esc(s == null ? "" : String(s));
   const num = v => (v == null || v === "" || isNaN(+v) ? 0 : +v);
@@ -64,6 +68,28 @@
   const nice = v => { const d = day(v); if (!d) return ""; const t = new Date(d + "T12:00:00");
     return t.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
   const daysBetween = (a, b) => Math.round((new Date(day(b) + "T12:00:00") - new Date(day(a) + "T12:00:00")) / 864e5);
+  const lc = v => String(v || "").trim().toLowerCase();
+  const me = () => lc(typeof ZTZ.email === "function" ? ZTZ.email() : "");
+  function nameOf(email) {
+    const p = S.people.find(x => lc(x.email) === lc(email));
+    return p ? p.name : String(email || "").split("@")[0];
+  }
+  // the picker (the kit's dropdown, never a native one): everyone who can open this page (the bridge sends them);
+  // its empty row, "Nobody", clears it. A spot in the markup is `<span data-wt-pick-owner|assign="…" data-wt-cur>`.
+  function peopleItems(current) {
+    const cur = lc(current);
+    const list = S.people.map(p => ({ v: lc(p.email), l: p.name }));
+    if (cur && !list.some(p => p.v === cur)) list.push({ v: cur, l: nameOf(cur) + " (no longer has the page)" });
+    return list;
+  }
+  function mountPickers(host) {
+    host.querySelectorAll("[data-wt-pick-owner], [data-wt-pick-assign]").forEach(spot => {
+      const rule = spot.dataset.wtPickOwner, key = spot.dataset.wtPickAssign, cur = spot.dataset.wtCur || "";
+      RSC.localSelect(spot, { label: rule ? "Owner" : "Assign to", values: peopleItems(cur), value: lc(cur), allLabel: "Nobody",
+        onChange: v => setPerson(host, rule ? { action: "owner", rule, email: v } : { action: "assign", key, email: v }) });
+    });
+  }
+  const personRow = r => ({ email: lc(r.note), by: r.decided_by, at: r.decided_at });
 
   async function api(body) {
     const opt = { headers: { "Authorization": "Bearer " + ZTZ.getToken() } };
@@ -119,8 +145,41 @@
       + `<div class="wt-head">${esc(a.Headline)}</div>`
       + `<div class="wt-detail">${esc(a.Detail)}</div>`
       + `<div class="wt-meta">${ev}<span>first seen ${esc(nice(a["First Seen"]))}</span>${a["Data Through"] ? `<span>data through ${esc(nice(a["Data Through"]))}</span>` : ""}</div>`
+      + pplLine(a)
       + decLine(a, dec)
       + `<div class="wt-acts">${acts}</div></div>`;
+  }
+
+  // who answers for the watcher (its owner) and who has this card (its assignee), ZTZ-148
+  function pplLine(a) {
+    if (!S.peopleReady) return "";
+    const own = S.owners[a.Rule], asg = S.assign[a.Key];
+    const none = t => `<span class="wt-none">${t}</span>`;
+    const owner = `<span>Watcher owner: ${own ? esc(nameOf(own.email))
+      : none("none yet") + ` <button type="button" class="wt-link" data-wt-view="owners">set</button>`}</span>`;
+    const who = S.pick === a.Key
+      ? `<span class="wt-pick"><span data-wt-pick-assign="${esc(a.Key)}" data-wt-cur="${esc(asg ? asg.email : "")}"></span>`
+        + `<button type="button" class="rs-btn" data-wt-pickx="1">Cancel</button></span>`
+      : `<span>Assigned: ${asg ? `<b>${esc(nameOf(asg.email))}</b>` : none("nobody")}</span>`
+        + `<button type="button" class="wt-link" data-wt-pick="${esc(a.Key)}">${asg ? "change" : "assign"}</button>`;
+    return `<div class="wt-ppl">${who}${owner}</div>`;
+  }
+
+  function ownersHtml(all) {
+    if (!S.peopleReady) return RSC.emptyHtml({ title: "Owners open after the next release", body: "The portal's server doesn't hand out owners yet." });
+    const open = {};
+    all.filter(a => !quiet(a, S.dec[a.Key])).forEach(a => { open[a.Rule] = (open[a.Rule] || 0) + 1; });
+    const rows = Object.keys(RULES).map(k => {
+      const own = S.owners[k];
+      return `<tr><td><b>${esc(k)}</b></td><td class="wt-what">${esc(RULES[k])}</td><td class="rs-num">${open[k] || ""}</td>`
+        + `<td><span data-wt-pick-owner="${esc(k)}" data-wt-cur="${esc(own ? own.email : "")}"></span>`
+        + (own ? `<div class="wt-who">set by ${esc(String(own.by || "").split("@")[0])}, ${esc(nice(own.at))}</div>` : "") + `</td></tr>`;
+    }).join("");
+    const unset = Object.keys(RULES).filter(k => !S.owners[k]).length;
+    return `<div class="rs-hint wt-hint">One owner per watcher: the person who answers for what it raises. ${unset} of ${Object.keys(RULES).length} have none yet. `
+      + `Only people who can open Watchers can be picked (the Financial group and admins). Each card still gets its own assignee.</div>`
+      + `<div class="panel rs-tablewrap"><table class="rs-table wt-otable"><thead><tr><th>Watcher</th><th>What it watches</th><th class="rs-num">Open cards</th><th>Owner</th></tr></thead>`
+      + `<tbody>${rows}</tbody></table></div>`;
   }
 
   function howHtml() {
@@ -129,14 +188,17 @@
       + "</ul><p><b>Act</b> and <b>Keep</b> quiet a card until its money grows by half, or for 90 days at most. <b>Snooze</b> quiets it for 30 days. "
       + "Every Monday at 09:00 Tbilisi time the new red cards come to you as a Slack message.</p>"
       + "<p>“We pay for” is money leaving the company each month; “could be earning” is what a truck or a foreman working like the middle one would bring each month; "
-      + "“to look at” is one-off money: cash not handed in, carrier balances, storage debts. Every card is a reason to look, not proof.</p>";
+      + "“to look at” is one-off money: cash not handed in, carrier balances, storage debts. Every card is a reason to look, not proof.</p>"
+      + "<p>Every watcher has an <b>owner</b> (set in Owners): the person who answers for what it raises. Every card gets an <b>assignee</b>: the person working it. "
+      + "Both start empty, and only people who can open Watchers can be picked. <b>Mine</b> shows the open cards assigned to you.</p>";
   }
 
   function render(host) {
     const all = S.rows.slice().sort((a, b) => num(a.Sort) - num(b.Sort));
     const open = all.filter(a => !quiet(a, S.dec[a.Key]));
     const decided = all.filter(a => quiet(a, S.dec[a.Key]));
-    const list = S.view === "open" ? open : S.view === "decided" ? decided : all;
+    const mine = open.filter(a => S.assign[a.Key] && S.assign[a.Key].email === me());
+    const list = S.view === "open" ? open : S.view === "decided" ? decided : S.view === "mine" ? mine : all;
     const shown = S.group ? list.filter(a => a.Group === S.group) : list;
     const groups = GROUP_ORDER.concat([...new Set(all.map(a => a.Group))].filter(g => GROUP_ORDER.indexOf(g) < 0));
     const sum = k => open.filter(a => a["Stake Kind"] === k).reduce((t, a) => t + num(a["At Stake"]), 0);
@@ -152,17 +214,22 @@
       { label: "We pay for", value: usd(cost), sub: "a month, on open cards" },
       { label: "Could be earning", value: usd(gap), sub: "a month, trucks and packing" },
       { label: "To look at", value: usd(once), sub: "one-off: cash held, balances, debts" },
-      { label: "Decided", value: String(decided.length), sub: "acted on, kept or snoozed" },
+      S.peopleReady
+        ? { label: "Not assigned", value: String(open.filter(a => !S.assign[a.Key]).length), sub: "open cards nobody has yet" }
+        : { label: "Decided", value: String(decided.length), sub: "acted on, kept or snoozed" },
     ]);
     const seg = (v, l) => `<button type="button" data-wt-view="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`;
     const chip = (g, l) => `<button type="button" class="rs-chip${S.group === g ? " on" : ""}" data-wt-group="${esc(g)}">${esc(l)}</button>`;
-    const bar = `<div class="wt-bar"><span class="rs-seg">${seg("open", "Open (" + open.length + ")")}${seg("decided", "Decided (" + decided.length + ")")}${seg("all", "All")}</span>`
-      + `<span class="rs-chips">${chip("", "Every group")}${groups.filter(g => all.some(a => a.Group === g)).map(g => chip(g, g)).join("")}</span></div>`;
-    const body = groups.map(g => {
+    const bar = `<div class="wt-bar"><span class="rs-seg">${seg("open", "Open (" + open.length + ")")}`
+      + (S.peopleReady ? seg("mine", "Mine (" + mine.length + ")") : "")
+      + `${seg("decided", "Decided (" + decided.length + ")")}${seg("all", "All")}${S.peopleReady ? seg("owners", "Owners") : ""}</span>`
+      + (S.view === "owners" ? "" : `<span class="rs-chips">${chip("", "Every group")}${groups.filter(g => all.some(a => a.Group === g)).map(g => chip(g, g)).join("")}</span>`) + `</div>`;
+    const body = S.view === "owners" ? ownersHtml(all) : groups.map(g => {
       const cards = shown.filter(a => a.Group === g);
       if (!cards.length) return "";
       return `<section class="wt-group"><h2>${esc(g)} <span class="wt-count">${cards.length}</span></h2><div class="wt-cards">${cards.map(cardHtml).join("")}</div></section>`;
-    }).join("") || RSC.emptyHtml({ title: S.view === "decided" ? "Nothing decided yet" : "Nothing needs a look", body: S.view === "open" ? "Every rule came back clean, or every card has a decision." : "" });
+    }).join("") || RSC.emptyHtml({ title: S.view === "decided" ? "Nothing decided yet" : S.view === "mine" ? "Nothing assigned to you" : "Nothing needs a look",
+      body: S.view === "open" ? "Every rule came back clean, or every card has a decision." : S.view === "mine" ? "Open cards assigned to you show here." : "" });
     host.innerHTML = RSC.pageHeadHtml({ title: "Watchers", key: "watchers", subHtml: sub, how: howHtml, howTitle: "The rules" })
       + (S.err ? `<div class="rs-hint wt-err">${esc(S.err)}</div>` : "")
       + (S.decReady === false ? '<div class="rs-hint wt-err">Decisions open after the next data run creates their table.</div>' : "")
@@ -181,13 +248,33 @@
     render(host);
   }
 
+  // an owner {action: "owner", rule, email} or an assignee {action: "assign", key, email}; "" clears it
+  async function setPerson(host, body) {
+    S.err = "";
+    try {
+      const j = await api(body);
+      const row = j.saved ? personRow(j.saved) : { email: lc(body.email) };
+      const map = body.action === "owner" ? S.owners : S.assign, k = body.action === "owner" ? body.rule : body.key;
+      if (row.email) map[k] = row; else delete map[k];
+      S.pick = null;
+    } catch (e) { S.err = String(e.message || e); }
+    render(host);
+  }
+
   function wire(host) {
     host.onclick = ev => {
       const t = ev.target.closest("button");
       if (!t || !host.contains(t)) return;
-      if (t.dataset.wtView) { S.view = t.dataset.wtView; render(host); return; }
+      if (t.dataset.wtView) { S.view = t.dataset.wtView; S.pick = null; render(host); return; }
       if (t.dataset.wtGroup != null) { S.group = t.dataset.wtGroup; render(host); return; }
       if (t.dataset.wtCancel) { S.edit = null; render(host); return; }
+      if (t.dataset.wtPickx) { S.pick = null; render(host); return; }
+      if (t.dataset.wtPick) {
+        S.pick = t.dataset.wtPick; render(host);
+        // opened after this click has finished bubbling: the kit closes every open dropdown on a document click
+        const b = host.querySelector("[data-wt-pick-assign] .rs-slicer-btn"); if (b) { b.focus(); setTimeout(() => b.click(), 0); }
+        return;
+      }
       if (t.dataset.wtAct) {
         const key = t.dataset.wtKey, act = t.dataset.wtAct;
         if (act === "snooze" || act === "reopen") { decide(host, key, act, ""); return; }
@@ -203,6 +290,8 @@
     };
     host.onkeydown = ev => { if (ev.key === "Enter" && ev.target.classList.contains("wt-note")) {
       const b = host.querySelector("[data-wt-save]"); if (b) b.click(); } };
+    // picking a person saves at once (the owners table is 30-odd rows; a Save button per row only slows it down)
+    mountPickers(host);
   }
 
   function injectStyle() {
@@ -236,7 +325,16 @@
       .wt-note{flex:1;min-width:0;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:6px 10px;font-size:13px;outline:0}
       .wt-note:focus{border-color:var(--brand)}
       .rs-hint.wt-err{color:var(--red);margin:0 0 10px}
-      @media (max-width:600px){.wt-cards{grid-template-columns:1fr}.wt-form{flex-wrap:wrap}}`;
+      .wt-ppl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:12.5px;color:var(--muted)}
+      .wt-ppl b{color:var(--ink);font-weight:650}
+      .wt-none{color:var(--faint)}
+      .wt-link{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--brand);cursor:pointer}
+      .wt-link:hover{text-decoration:underline}
+      .wt-pick{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      .rs-hint.wt-hint{margin:0 0 10px}
+      .wt-otable td{vertical-align:top}
+      .wt-otable .wt-what{font-size:12.5px;color:var(--muted);line-height:1.45;max-width:620px}
+      @media (max-width:600px){.wt-cards{grid-template-columns:1fr}.wt-form{flex-wrap:wrap}.wt-otable .wt-what{max-width:none}}`;
     document.head.appendChild(st);
   }
 
@@ -252,6 +350,11 @@
         S.rows = rows || [];
         S.dec = dec.latest || {};
         S.decReady = dec.ready !== false;
+        // owners and assignees (ZTZ-148): a bridge from before them sends no `people`, and the page then hides them
+        S.peopleReady = S.decReady && Array.isArray(dec.people);
+        S.people = dec.people || [];
+        S.owners = dec.owners || {};
+        S.assign = dec.assignees || {};
         S.today = day(dec.today) || new Date().toISOString().slice(0, 10);
         S.err = dec.err && dec.err.status !== 503 ? String(dec.err.message || dec.err) : "";
       } catch (e) {
