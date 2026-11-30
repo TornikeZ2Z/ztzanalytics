@@ -93,6 +93,12 @@ registerPage({
         : { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
     }
     function n(x) { return Number(x || 0).toLocaleString("en-US"); }
+    /* the bridge names each file, but a cross-origin page cannot read Content-Disposition, so the page
+       names a person's zip itself (a .txt already carries its name from the call list) */
+    function zipName(name) {
+      var who = String(name || "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+      return "transcripts_" + S.day + (who ? "_" + who : "") + ".zip";
+    }
     function fail(e, retry) { RSC.failed(body, { title: "Call Transcripts couldn't load", error: e.message, onRetry: retry }); }
 
     /* ------------------------------------------------------------- crumbs */
@@ -187,7 +193,7 @@ registerPage({
         b.onclick = function (ev) {
           ev.stopPropagation();
           var p = rows[+b.getAttribute("data-pz")];
-          download("view=zip&day=" + S.day + "&ext=" + encodeURIComponent(p.ext), "transcripts_" + S.day + ".zip", b);
+          download("view=zip&day=" + S.day + "&ext=" + encodeURIComponent(p.ext), zipName(p.name), b);
         };
       });
     }
@@ -218,7 +224,7 @@ registerPage({
               + (S.text[r.rid] != null ? esc(S.text[r.rid]) : "Loading the transcript…") + "</pre></td></tr>" : "");
         }).join("") + "</tbody></table></div>";
       body.querySelector("#ctxPZip").onclick = function () {
-        download("view=zip&day=" + S.day + "&ext=" + encodeURIComponent(S.person.ext), "transcripts_" + S.day + ".zip", this);
+        download("view=zip&day=" + S.day + "&ext=" + encodeURIComponent(S.person.ext), zipName(S.person.name), this);
       };
       wireRows(function (tr) {
         var r = rows[+tr.getAttribute("data-i")];
