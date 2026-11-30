@@ -99,6 +99,26 @@ registerPage({
       var who = String(name || "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
       return "transcripts_" + S.day + (who ? "_" + who : "") + ".zip";
     }
+    /* THE TABLE LOOK (1 Dec 2026, his word on the first version: "no colors no borders no nothing - make it
+       proper"): a bordered card, a brand-tinted header, ruled rows and columns, a bar behind every count,
+       coloured direction tags and a total row. Text stays in the text colours; colour marks what a thing IS. */
+    function bar(v, max) {
+      var w = max > 0 ? Math.max(2, Math.round(100 * (v || 0) / max)) : 0;
+      return '<div class="ctx-bc"><span class="ctx-bf" style="width:' + w + '%"></span><b>' + n(v) + "</b></div>";
+    }
+    function card(head, rows, foot) {
+      return '<div class="ctx-card"><div class="ctx-scroll"><table class="ctx-t"><thead><tr>' + head + "</tr></thead><tbody>"
+        + rows + "</tbody>" + (foot ? "<tfoot><tr>" + foot + "</tr></tfoot>" : "") + "</table></div></div>";
+    }
+    function initials(name) {
+      var p = String(name || "").replace(/[^A-Za-z ]/g, " ").trim().split(/\s+/);
+      return ((p[0] || "?").charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : "")).toUpperCase();
+    }
+    function dirTag(d) {
+      return d === "Inbound" ? '<span class="ctx-tag ctx-in">↙ Inbound</span>'
+        : d === "Outbound" ? '<span class="ctx-tag ctx-out">↗ Outbound</span>' : '<span class="ctx-tag">—</span>';
+    }
+    function todayNY() { return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }); }
     function fail(e, retry) { RSC.failed(body, { title: "Call Transcripts couldn't load", error: e.message, onRetry: retry }); }
 
     /* ------------------------------------------------------------- crumbs */
@@ -140,18 +160,24 @@ registerPage({
       if (!d.length) { body.innerHTML = RSC.emptyHtml({ title: "No transcripts in these days" }); return; }
       var calls = d.reduce(function (a, r) { return a + (r.calls || 0); }, 0);
       var mins = d.reduce(function (a, r) { return a + (r.minutes || 0); }, 0);
+      var maxCalls = d.reduce(function (a, r) { return Math.max(a, r.calls || 0); }, 0);
       body.innerHTML = RSC.kpisHtml([
         { label: "Calls with a transcript", value: n(calls), sub: "last " + S.range + " days" },
         { label: "A day, on average", value: n(Math.round(calls / d.length)), sub: d.length + " days with calls" },
         { label: "Talk time", value: n(Math.round(mins / 60)) + " h", sub: n(mins) + " minutes recorded" },
       ])
-        + '<div class="rs-tablewrap"><table class="rs-table ctx-t"><thead><tr><th>Day</th><th class="num">Calls</th>'
-        + '<th class="num">Sales people</th><th class="num">Minutes</th><th class="num">Download</th></tr></thead><tbody>'
-        + d.map(function (r) {
-          return '<tr class="ctx-row" data-day="' + esc(r.day) + '" tabindex="0"><td><b>' + esc(fmtDay(r.day)) + "</b></td>"
-            + '<td class="num">' + n(r.calls) + '</td><td class="num">' + n(r.people) + '</td><td class="num">' + n(r.minutes)
-            + '</td><td class="num"><button type="button" class="rs-btn ctx-dl" data-zip="' + esc(r.day) + '">Day .zip</button></td></tr>';
-        }).join("") + "</tbody></table></div>";
+        + card('<th>Day</th><th class="ctx-wide">Calls</th><th class="num">Sales people</th><th class="num">Minutes</th>'
+          + '<th class="num">Min / call</th><th class="num">Download</th>',
+          d.map(function (r) {
+            var dow = new Date(r.day + "T12:00:00Z").getUTCDay(), wk = dow === 0 || dow === 6;
+            return '<tr class="ctx-row" data-day="' + esc(r.day) + '" tabindex="0"><td><b>' + esc(fmtDay(r.day)) + "</b>"
+              + (r.day === todayNY() ? ' <span class="ctx-tag ctx-today">Today</span>' : wk ? ' <span class="ctx-tag">Weekend</span>' : "")
+              + "</td><td>" + bar(r.calls, maxCalls) + '</td><td class="num">' + n(r.people) + '</td><td class="num">' + n(r.minutes)
+              + '</td><td class="num">' + (r.calls ? (r.minutes / r.calls).toFixed(1) : "—")
+              + '</td><td class="num"><button type="button" class="ctx-dl" data-zip="' + esc(r.day) + '">⬇ Day .zip</button></td></tr>';
+          }).join(""),
+          '<td>Total · ' + d.length + ' days</td><td><b>' + n(calls) + '</b></td><td class="num">—</td><td class="num">' + n(mins)
+            + '</td><td class="num">' + (calls ? (mins / calls).toFixed(1) : "—") + '</td><td></td>');
       wireRows(function (tr) { S.day = tr.getAttribute("data-day"); S.people = null; showPeople(); });
       body.querySelectorAll("[data-zip]").forEach(function (b) {
         b.onclick = function (ev) {
@@ -172,18 +198,26 @@ registerPage({
         }).catch(function (e) { fail(e, showPeople); });
       }
       var rows = S.people.rows;
+      var pCalls = 0, pMins = 0, pMaxCalls = 0, pMaxMins = 0;
+      rows.forEach(function (r) {
+        pCalls += r.calls || 0; pMins += r.minutes || 0;
+        pMaxCalls = Math.max(pMaxCalls, r.calls || 0); pMaxMins = Math.max(pMaxMins, r.minutes || 0);
+      });
       body.innerHTML = '<div class="ctx-h"><h2>' + esc(fmtDay(S.day, true)) + "</h2>"
         + '<button type="button" class="rs-btn pri" id="ctxDayZip">Download the whole day (.zip)</button></div>'
-        + (rows.length ? '<div class="rs-tablewrap"><table class="rs-table ctx-t"><thead><tr><th>Sales person</th>'
-          + '<th class="num">Calls</th><th class="num">Minutes</th><th>First call</th><th>Last call</th>'
-          + '<th class="num">Download</th></tr></thead><tbody>'
-          + rows.map(function (r, i) {
-            return '<tr class="ctx-row" data-i="' + i + '" tabindex="0"><td><b>' + esc(r.name) + "</b>"
-              + (/support zip to zip/i.test(r.name) ? ' <span class="rs-pill mute">shared line</span>' : "") + "</td>"
-              + '<td class="num">' + n(r.calls) + '</td><td class="num">' + n(r.minutes) + "</td><td>" + esc(r.first)
-              + "</td><td>" + esc(r.last) + '</td><td class="num"><button type="button" class="rs-btn ctx-dl" data-pz="' + i
-              + '">.zip</button></td></tr>';
-          }).join("") + "</tbody></table></div>"
+        + (rows.length ? card('<th>Sales person</th><th class="ctx-wide">Calls</th><th class="ctx-wide">Minutes</th>'
+            + '<th class="num">Min / call</th><th>On the phone</th><th class="num">Download</th>',
+          rows.map(function (r, i) {
+            var shared = /support zip to zip/i.test(r.name);
+            return '<tr class="ctx-row" data-i="' + i + '" tabindex="0"><td><div class="ctx-who"><span class="ctx-av'
+              + (shared ? " ctx-av-sh" : "") + '">' + esc(shared ? "SL" : initials(r.name)) + "</span><b>" + esc(r.name) + "</b>"
+              + (shared ? ' <span class="ctx-tag">shared line</span>' : "") + "</div></td>"
+              + "<td>" + bar(r.calls, pMaxCalls) + "</td><td>" + bar(r.minutes, pMaxMins).replace("ctx-bf", "ctx-bf ctx-bf2")
+              + '</td><td class="num">' + (r.calls ? (r.minutes / r.calls).toFixed(1) : "—") + "</td><td>" + esc(r.first) + " – " + esc(r.last)
+              + '</td><td class="num"><button type="button" class="ctx-dl" data-pz="' + i + '">⬇ .zip</button></td></tr>';
+          }).join(""),
+          "<td>Total · " + rows.length + " people</td><td><b>" + n(pCalls) + "</b></td><td><b>" + n(pMins) + '</b></td><td class="num">'
+            + (pCalls ? (pMins / pCalls).toFixed(1) : "—") + "</td><td></td><td></td>")
           : RSC.emptyHtml({ title: "No transcripts that day" }));
       body.querySelector("#ctxDayZip").onclick = function () {
         download("view=zip&day=" + S.day, "transcripts_" + S.day + ".zip", this);
@@ -212,17 +246,19 @@ registerPage({
       var rows = S.calls.rows;
       body.innerHTML = '<div class="ctx-h"><h2>' + esc(S.person.name) + " · " + esc(fmtDay(S.day)) + "</h2>"
         + '<button type="button" class="rs-btn pri" id="ctxPZip">Download these ' + rows.length + " calls (.zip)</button></div>"
-        + '<div class="rs-tablewrap"><table class="rs-table ctx-t"><thead><tr><th>Time</th><th>Direction</th>'
-        + '<th class="num">Min</th><th>Customer</th><th>Job</th><th class="ctx-sum">What it was about</th><th class="num">File</th></tr></thead><tbody>'
-        + rows.map(function (r, i) {
-          var open = S.open === r.rid;
-          return '<tr class="ctx-row' + (open ? " on" : "") + '" data-i="' + i + '" tabindex="0" aria-expanded="' + open + '">'
-            + "<td><b>" + esc(r.time) + "</b></td><td>" + esc(r.direction) + '</td><td class="num">' + esc(r.minutes)
-            + "</td><td>" + esc(r.customer) + "</td><td>" + esc(r.job) + '</td><td class="ctx-sum">' + esc(r.summary)
-            + '</td><td class="num"><button type="button" class="rs-btn ctx-dl" data-txt="' + i + '">.txt</button></td></tr>'
-            + (open ? '<tr class="ctx-open"><td colspan="7"><pre class="ctx-pre" id="ctxPre">'
-              + (S.text[r.rid] != null ? esc(S.text[r.rid]) : "Loading the transcript…") + "</pre></td></tr>" : "");
-        }).join("") + "</tbody></table></div>";
+        + card('<th>Time</th><th>Direction</th><th class="num">Min</th><th>Customer</th><th>Job</th>'
+          + '<th class="ctx-sum">What it was about</th><th class="num">File</th>',
+          rows.map(function (r, i) {
+            var open = S.open === r.rid;
+            return '<tr class="ctx-row' + (open ? " on" : "") + '" data-i="' + i + '" tabindex="0" aria-expanded="' + open + '">'
+              + '<td><b>' + esc(r.time) + '</b> <span class="ctx-car">' + (open ? "▾" : "▸") + "</span></td><td>" + dirTag(r.direction)
+              + '</td><td class="num">' + esc(r.minutes) + "</td><td>" + (r.customer ? "<b>" + esc(r.customer) + "</b>" : '<span class="ctx-faint">unknown</span>')
+              + "</td><td>" + (r.job ? '<span class="ctx-job">' + esc(r.job) + "</span>" : '<span class="ctx-faint">no lead</span>')
+              + '</td><td class="ctx-sum">' + esc(r.summary)
+              + '</td><td class="num"><button type="button" class="ctx-dl" data-txt="' + i + '">⬇ .txt</button></td></tr>'
+              + (open ? '<tr class="ctx-open"><td colspan="7"><pre class="ctx-pre" id="ctxPre">'
+                + (S.text[r.rid] != null ? esc(S.text[r.rid]) : "Loading the transcript…") + "</pre></td></tr>" : "");
+          }).join(""));
       body.querySelector("#ctxPZip").onclick = function () {
         download("view=zip&day=" + S.day + "&ext=" + encodeURIComponent(S.person.ext), zipName(S.person.name), this);
       };
@@ -276,14 +312,42 @@ function injectStyle() {
     ".ctx-crumbs button[aria-current]{color:var(--ink);cursor:default}",
     ".ctx-h{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}",
     ".ctx-h h2{margin:0;font-size:18px;color:var(--ink)}",
+    ".ctx-card{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.06),0 6px 18px rgba(15,23,42,.05)}",
+    ".ctx-scroll{overflow:auto;max-width:100%}",
+    ".ctx-t{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}",
+    ".ctx-t th{position:sticky;top:0;z-index:1;text-align:left;white-space:nowrap;padding:12px 14px;font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--ink);background:color-mix(in srgb,var(--brand) 16%,var(--panel));border-bottom:2px solid var(--brand);border-right:1px solid color-mix(in srgb,var(--brand) 22%,var(--panel))}",
+    ".ctx-t td{padding:11px 14px;border-bottom:1px solid var(--line-2);border-right:1px solid var(--line);vertical-align:middle;color:var(--ink)}",
+    ".ctx-t th:last-child,.ctx-t td:last-child{border-right:0}",
+    ".ctx-t th.num,.ctx-t td.num{text-align:right}",
+    ".ctx-t th.ctx-wide{min-width:170px}",
     ".ctx-t tr.ctx-row{cursor:pointer}",
+    ".ctx-t tr.ctx-row td:first-child{box-shadow:inset 3px 0 0 transparent}",
+    ".ctx-t tr.ctx-row:hover td:first-child,.ctx-t tr.ctx-row.on td:first-child{box-shadow:inset 3px 0 0 var(--brand)}",
     ".ctx-t tr.ctx-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}",
-    ".ctx-t tr.ctx-row.on td{background:var(--panel-2)}",
-    ".ctx-t .ctx-dl{padding:5px 10px;font-size:12px}",
+    ".ctx-t tr.ctx-row.on td{background:color-mix(in srgb,var(--brand) 7%,var(--panel))}",
+    ".ctx-t tfoot td{font-weight:800;background:var(--panel-2);border-top:2px solid var(--line-2);border-bottom:0}",
+    ".ctx-bc{position:relative;display:flex;align-items:center;min-width:150px;height:24px;border-radius:6px;background:var(--panel-2);overflow:hidden}",
+    ".ctx-bf{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:color-mix(in srgb,var(--brand) 55%,transparent)}",
+    ".ctx-bf.ctx-bf2{background:color-mix(in srgb,var(--blue) 40%,transparent)}",
+    ".ctx-bc b{position:relative;padding:0 9px;font-size:13px;color:var(--ink)}",
+    ".ctx-tag{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:800;white-space:nowrap;background:var(--panel-2);color:var(--muted);border:1px solid var(--line-2)}",
+    ".ctx-t td .ctx-tag:first-child{margin-left:0}",
+    ".ctx-tag.ctx-today{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}",
+    ".ctx-tag.ctx-in{background:color-mix(in srgb,var(--blue) 13%,var(--panel));color:var(--blue);border-color:color-mix(in srgb,var(--blue) 35%,var(--panel))}",
+    ".ctx-tag.ctx-out{background:color-mix(in srgb,var(--brand) 15%,var(--panel));color:var(--brand-d);border-color:color-mix(in srgb,var(--brand) 40%,var(--panel))}",
+    ".ctx-who{display:flex;align-items:center;gap:9px}",
+    ".ctx-av{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;background:color-mix(in srgb,var(--brand) 20%,var(--panel));color:var(--brand-d);border:1px solid color-mix(in srgb,var(--brand) 45%,var(--panel))}",
+    ".ctx-av.ctx-av-sh{background:var(--panel-2);color:var(--muted);border-color:var(--line-2)}",
+    ".ctx-job{display:inline-block;padding:2px 8px;border-radius:6px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--panel-2);border:1px solid var(--line-2);color:var(--ink)}",
+    ".ctx-faint{color:var(--faint);font-size:13px}",
+    ".ctx-car{color:var(--faint);font-size:12px}",
+    ".ctx-dl{font:inherit;font-size:12.5px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:pointer;white-space:nowrap;background:var(--panel);color:var(--brand-d);border:1px solid color-mix(in srgb,var(--brand) 55%,var(--panel))}",
+    ".ctx-dl:hover:not(:disabled){background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}",
+    ".ctx-dl:disabled{opacity:.6;cursor:default}",
     ".ctx-t td.ctx-sum{color:var(--muted);font-size:13px;max-width:46ch}",
-    ".ctx-t tr.ctx-open td{background:var(--panel-2)}",
+    ".ctx-t tr.ctx-open td{background:var(--panel-2);border-left:3px solid var(--brand)}",
     ".ctx-pre{margin:0;white-space:pre-wrap;word-break:break-word;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);max-height:60vh;overflow:auto}",
-    "@media (max-width:700px){.ctx-t .ctx-sum{display:none}}",
+    "@media (max-width:700px){.ctx-t .ctx-sum{display:none}.ctx-bc{min-width:90px}}",
   ].join("\n");
   document.head.appendChild(st);
 }
