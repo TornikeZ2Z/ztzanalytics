@@ -1,0 +1,136 @@
+<!doctype html>
+<!-- ZTZ-201 (1 Dec 2026): the page Claude sends a portal admin to when they connect the "Call Transcripts"
+     connector. The bridge's /oauth/authorize checks Claude's request and hands it here, because Google sign-in
+     only works on the portal's own origin. The person signs in (or already is), presses Allow, and the bridge
+     (/api/_claudeconnect) returns Claude's callback with a one-time code. Admins only; see bridge/claude_connector.py. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Connect Claude — Zip To Zip Moving</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#F6F7F9; --panel:#fff; --ink:#0F172A; --muted:#475569; --faint:#64748B; --line:#E2E8F0;
+          --brand:#3F7D20; --brand-soft:#EEF6E6; --red:#B91C1C; --red-soft:#FEE2E2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0a0e14; --panel:#111826; --ink:#e9eef6; --muted:#a3afbf; --faint:#7c8a9c; --line:#243248;
+            --brand:#9bc34a; --brand-soft:#1b2614; --red:#f87171; --red-soft:#2a1416; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg);
+         color: var(--ink); min-height: 100vh; display: flex; justify-content: center; align-items: flex-start;
+         padding: 48px 16px; }
+  .card { width: 100%; max-width: 520px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+          padding: 28px 26px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .brand img { height: 26px; }
+  .brand span { font-size: 13px; color: var(--faint); font-weight: 600; }
+  h1 { font-size: 21px; font-weight: 700; letter-spacing: -.3px; margin-bottom: 8px; }
+  p { font-size: 15px; color: var(--muted); line-height: 1.6; margin-bottom: 12px; }
+  ul { margin: 4px 0 16px 20px; color: var(--muted); font-size: 14.5px; line-height: 1.7; }
+  .who { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line);
+         border-radius: 10px; margin: 16px 0; font-size: 15px; }
+  .who b { color: var(--ink); }
+  .av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+        background: var(--brand-soft); color: var(--brand); flex: none; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+  button { font: inherit; font-size: 15px; font-weight: 700; padding: 11px 20px; border-radius: 10px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  button.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button:disabled { opacity: .6; cursor: default; }
+  .err { background: var(--red-soft); color: var(--red); border-radius: 10px; padding: 12px 14px; font-size: 14.5px;
+         margin: 12px 0; line-height: 1.5; }
+  .small { font-size: 13px; color: var(--faint); margin-top: 18px; }
+  #gsi { margin: 14px 0; min-height: 44px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand"><img src="logo-wide.png" alt="Zip To Zip Moving"><span>Reporting System</span></div>
+  <h1>Connect Claude to the call transcripts</h1>
+  <p>Claude is asking to read Zip To Zip Moving's <b>Call Transcripts</b> for you, so you can analyse the sales
+     calls in your own Claude conversations.</p>
+  <ul>
+    <li>Read only: Claude can list days, sales people and calls, read transcripts and search what was said.</li>
+    <li>The transcripts hold customers' names, numbers and words. Keep them in your own Claude.</li>
+    <li>It works while your account is a portal admin, and you can remove it any time in Claude under
+        Settings &rarr; Connectors.</li>
+  </ul>
+
+  <div id="bad" class="err" hidden></div>
+
+  <section id="signin" hidden>
+    <p>Sign in with your Zip To Zip Moving Google account to continue.</p>
+    <div id="gsi"></div>
+  </section>
+
+  <section id="ask" hidden>
+    <div class="who"><span class="av" id="av">?</span><span>Signed in as <b id="em"></b></span></div>
+    <div class="row">
+      <button type="button" class="pri" id="allow">Allow</button>
+      <button type="button" id="deny">Cancel</button>
+    </div>
+  </section>
+
+  <p class="small">Not you, or the wrong account? Sign out in the Reporting System, then start again from Claude.</p>
+</main>
+
+<script src="assets/portal.js?v=connect1"></script>
+<script>
+(function () {
+  var CALLBACKS = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"];
+  var q = new URLSearchParams(location.search);
+  var req = {};
+  ["client_id", "redirect_uri", "state", "code_challenge", "scope", "resource"].forEach(function (k) {
+    req[k] = q.get(k) || "";
+  });
+  var $ = function (id) { return document.getElementById(id); };
+  function bad(msg) { var b = $("bad"); b.textContent = msg; b.hidden = false; }
+  // the page only ever sends a person back to Claude's own callback
+  var okBack = CALLBACKS.indexOf(req.redirect_uri) >= 0;
+  if (!req.client_id || !okBack || !req.code_challenge) {
+    bad("This link didn't come from Claude, or it is incomplete. Start again from Claude: Settings → Connectors.");
+    return;
+  }
+  function back(params) {
+    params.state = req.state;
+    location.replace(req.redirect_uri + "?" + new URLSearchParams(params).toString());
+  }
+  function showAsk() {
+    var em = ZTZ.email();
+    $("em").textContent = em;
+    $("av").textContent = (em.charAt(0) || "?").toUpperCase();
+    $("signin").hidden = true;
+    $("ask").hidden = false;
+  }
+  $("deny").onclick = function () { back({ error: "access_denied" }); };
+  $("allow").onclick = function () {
+    var btn = this;
+    btn.disabled = true; btn.textContent = "Connecting…";
+    fetch(ZTZ.API + "/api/_claudeconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ZTZ.getToken() },
+      body: JSON.stringify(req),
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || !j.redirect) throw new Error(j.error || ("HTTP " + r.status));
+        location.replace(j.redirect);
+      });
+    }).catch(function (e) {
+      btn.disabled = false; btn.textContent = "Allow";
+      bad(e.message);
+    });
+  };
+  if (ZTZ.getToken()) {
+    showAsk();
+  } else {
+    $("signin").hidden = false;
+    ZTZ.mountSignin($("gsi"), { onDone: function () { showAsk(); } }).catch(function (e) { bad(e.message); });
+  }
+})();
+</script>
+</body>
+</html>

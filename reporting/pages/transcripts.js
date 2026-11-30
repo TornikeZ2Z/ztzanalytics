@@ -26,6 +26,9 @@ registerPage({
       + "open a Project (for example “Sales calls”), add the .txt files and <b>calls.csv</b> (the list of "
       + "every call in the download), then ask it things like “which calls never asked for the move date?” "
       + "or “compare how Alex and Eli handle price objections”.</p>"
+      + "<p><b>Live in Claude.</b> <b>Connect to Claude</b> (top right) adds these calls to your own Claude as a "
+      + "connector: Claude then reads days, people, calls and transcripts itself and can search what was said, "
+      + "with no downloading. You sign in to it with your own Google account.</p>"
       + "<p><b>Careful:</b> these files hold customers’ names, numbers and words. Keep them in your own Claude "
       + "and your own computer; don’t forward them.</p>"
       + "<p>“Support Zip To Zip” is the shared support line, not one person. Calls without a recording or "
@@ -34,14 +37,50 @@ registerPage({
     host.innerHTML = '<div class="ctx">'
       + RSC.pageHeadHtml({ title: "Call Transcripts", key: "transcripts",
           sub: "Every recorded sales call as text: pick a day, then a sales person, then a call.",
-          howTitle: "About this page", how: HOW })
+          howTitle: "About this page", how: HOW,
+          actions: [{ id: "ctxClaude", label: "Connect to Claude", primary: true }] })
       + '<div class="ctx-bar"><nav class="ctx-crumbs" id="ctxCrumbs" aria-label="Where you are"></nav>'
       + '<div class="rs-seg" id="ctxRange" role="tablist" aria-label="Days shown">'
       + '<button role="tab" data-r="7">7 days</button><button role="tab" data-r="30">30 days</button>'
       + '<button role="tab" data-r="90">90 days</button></div></div>'
+      + claudeBox()
       + '<div id="ctxBody">' + RSC.loadingHtml("Call Transcripts", "Loading…") + "</div></div>";
 
     var body = host.querySelector("#ctxBody");
+
+    /* THE CLAUDE CONNECTOR (1 Dec 2026, his ask: "russo wants to have live connection ... an integration kind of
+       thing"). A remote MCP server on the bridge (bridge/claude_connector.py) that she adds to her own Claude and
+       signs into with her own Google account; this panel is the how-to. */
+    function claudeBox() {
+      var url = ZTZ.API + "/mcp";
+      return '<section class="ctx-claude" id="ctxClaudeBox" hidden aria-label="Connect to Claude">'
+        + "<h3>Use these calls in your own Claude, live</h3>"
+        + "<ol><li>In Claude, open <b>Settings \u2192 Connectors</b> and choose <b>Add custom connector</b>. "
+        + "(On a Team plan an Owner adds it first, under Organization settings \u2192 Connectors; the Free plan "
+        + "allows one custom connector.)</li>"
+        + "<li>Name it <b>Zip To Zip Moving calls</b> and paste this address:"
+        + '<div class="ctx-url"><code id="ctxUrl">' + esc(url) + '</code><button type="button" class="ctx-dl" id="ctxCopy">Copy</button></div></li>'
+        + "<li>Press <b>Connect</b>. A Zip To Zip Moving page opens: sign in with your @ziptozipmoving.com Google "
+        + "account and press <b>Allow</b>.</li>"
+        + "<li>In a chat, switch the connector on from the <b>+</b> (tools) menu and ask, for example: "
+        + "<i>\u201cRead Alex Koval\u2019s calls from yesterday and list the objections he struggled with\u201d</i>, "
+        + "<i>\u201cWhich calls this week never asked for the move date?\u201d</i>, or "
+        + "<i>\u201cCompare how Eli and Natalie open their calls.\u201d</i></li></ol>"
+        + '<p class="ctx-note">Claude can only read, and it sees the same calls as this page: days, sales people, '
+        + "each call\u2019s transcript, and a search of what was said. It works while your account is a portal admin; "
+        + "remove it any time in Claude under Settings \u2192 Connectors.</p></section>";
+    }
+    host.querySelector("#ctxClaude").onclick = function () {
+      var box = host.querySelector("#ctxClaudeBox");
+      box.hidden = !box.hidden;
+      this.textContent = box.hidden ? "Connect to Claude" : "Hide the Claude steps";
+    };
+    host.querySelector("#ctxCopy").onclick = function () {
+      var b = this, t = host.querySelector("#ctxUrl").textContent;
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject(new Error("no clipboard")))
+        .then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Select and copy it"; })
+        .then(function () { setTimeout(function () { b.textContent = "Copy"; }, 2500); });
+    };
 
     function api(qs) {
       return fetch(ZTZ.API + "/api/_transcripts?" + qs, {
@@ -345,6 +384,13 @@ function injectStyle() {
     ".ctx-dl:hover:not(:disabled){background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}",
     ".ctx-dl:disabled{opacity:.6;cursor:default}",
     ".ctx-t td.ctx-sum{color:var(--muted);font-size:13px;max-width:46ch}",
+    ".ctx-claude{background:var(--panel);border:1px solid color-mix(in srgb,var(--brand) 45%,var(--panel));border-left:4px solid var(--brand);border-radius:14px;padding:18px 22px;margin:0 0 16px}",
+    ".ctx-claude h3{margin:0 0 10px;font-size:16px;color:var(--ink)}",
+    ".ctx-claude ol{margin:0 0 10px 20px;padding:0;color:var(--ink);font-size:14px;line-height:1.65}",
+    ".ctx-claude li{margin:0 0 8px}",
+    ".ctx-url{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 2px}",
+    ".ctx-url code{padding:7px 10px;border-radius:8px;background:var(--panel-2);border:1px solid var(--line-2);font:13px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);word-break:break-all}",
+    ".ctx-note{margin:0;color:var(--muted);font-size:13px;line-height:1.55}",
     ".ctx-t tr.ctx-open td{background:var(--panel-2);border-left:3px solid var(--brand)}",
     ".ctx-pre{margin:0;white-space:pre-wrap;word-break:break-word;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);max-height:60vh;overflow:auto}",
     "@media (max-width:700px){.ctx-t .ctx-sum{display:none}.ctx-bc{min-width:90px}}",
