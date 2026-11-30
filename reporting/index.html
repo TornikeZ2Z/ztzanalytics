@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="0b112e514e8cb8444a3cfd9bdd59b4568431c630">
+<meta name="ztz-ref" content="d30fe49993ca12dad0b3d9eaca19852e2b084196">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -226,14 +226,24 @@ const GROUPS = [
   // tile opens Website Forms & UTM only: Things to do and Data Migration stay admin-only
   // (ADMIN_ONLY), whoever holds the tile.
   { key: "tech",      title: "Tech Team" },
+  // Migrated to Software (2026-11-30, his ask): pages whose work ziptozip.app has taken over, once the Software
+  // chat confirmed each one is finished there. His words: "move pages that are already in the software to new
+  // group - called Migrated to Software and hide it from everyone but me". OWNER-ONLY (OWNER_GROUPS below): not
+  // the other admins either, and no department grants it, so nobody else reaches these pages.
+  { key: "migrated",  title: "Migrated to Software" },
   // Admin-only, and collapsed on first visit (see ADMIN_GROUPS / DEFAULT_COLLAPSED below).
   { key: "admin",     title: "Administration" },
 ];
 
 /* Groups only administrators may see at all. */
 const ADMIN_GROUPS = new Set(["admin"]);
+/* Groups only the owner sees -- not the other admins, and View as someone else hides them too, since ME is then
+   that person. Still "access follows the group": the group is what is narrow, not a list of pages by name. */
+const OWNER_GROUPS = new Set(["migrated"]);
+const OWNER_EMAILS = new Set(["tornike@ziptozipmoving.com"]);
+const isOwner = () => !!(ME && OWNER_EMAILS.has(String(ME.email || "").toLowerCase()));
 /* Groups that start collapsed the first time someone opens the portal. */
-const DEFAULT_COLLAPSED = ["admin"];
+const DEFAULT_COLLAPSED = ["admin", "migrated"];
 
 /* Sidebar placement is decided HERE (id -> container), overriding whatever group a page
    module registered with — so restructures never require touching 20 page files. */
@@ -247,6 +257,11 @@ const GROUP_OVERRIDE = {
   "things-to-do": "admin", "data-migration": "admin", "bugs-requests": "admin",
   // 2026-11-19 (ZTZ-133): the Ads Budget Planner is admins-only until he grants it, so it lives in Administration
   "budget-planner": "admin",
+  // 2026-11-30 (his ask): MIGRATED TO SOFTWARE, owner-only. The Software chat confirmed ziptozip.app now does these
+  // pages' job (checked against the app's main, 29 Nov): Money Flow (/admin/money-flow, history imported 27 Nov), Day
+  // Closing (its tab; the app's 8 PM close), Foreman Closings (archived since 8 Oct), Foreman Assessment
+  // (/admin/person-of-month) and Salaries (/admin/finance/salaries). Their values are set to "migrated" in the lines
+  // below, where each page already had its place; Logistics and Financial no longer grant them.
   // 2026-11-23 (ZTZ-146, his word "take it to financial group"): Watchers lives in Financial, so the Financial
   // group sees it and decides its cards (access follows the group)
   "watchers": "financial",
@@ -308,11 +323,11 @@ const GROUP_OVERRIDE = {
   // Logistics
   "log-foreman": "logistics", "log-packing": "logistics",
   // Financial
-  "fin-revenue": "financial", "fin-rr": "financial", "financial-overview": "financial", "month-outlook": "financial", "job-pnl": "financial", "flat-rate": "financial", "subscriptions": "financial", "fixed-costs": "financial", "pre-payroll": "financial", "salaries": "financial", "branch-owner": "financial", "bo-salary": "different", "crew-pay-compare": "different", "cl-analysis": "financial", "postcard-purchases": "financial", "postcard-expenditure": "logistics", "money-flow": "logistics", "day-closing": "logistics", "ld-planning": "logistics", "foreman-closings": "logistics",
+  "fin-revenue": "financial", "fin-rr": "financial", "financial-overview": "financial", "month-outlook": "financial", "job-pnl": "financial", "flat-rate": "financial", "subscriptions": "financial", "fixed-costs": "financial", "pre-payroll": "financial", "salaries": "migrated", "branch-owner": "financial", "bo-salary": "different", "crew-pay-compare": "different", "cl-analysis": "financial", "postcard-purchases": "financial", "postcard-expenditure": "logistics", "money-flow": "migrated", "day-closing": "migrated", "ld-planning": "logistics", "foreman-closings": "migrated",
   "packing-control": "logistics", "fuel-control": "logistics",
   "crew-salaries": "logistics",
   "foreman-late": "logistics",
-  "foreman-assessment": "logistics",
+  "foreman-assessment": "migrated",
   // (My Survey, hr-my-questionnaire, removed 2026-09-23: surveys are answered by emailed link)
   "hr-questionnaire": "hr", "hr-directory": "hr",
   // SUPPORT TEAM (group key customer-service; renamed 10 Nov, his pick): the claims pages moved
@@ -333,6 +348,16 @@ const groupsOf = p => { const g = GROUP_OVERRIDE[p.id] || p.group;
   return Array.isArray(g) ? g : [g]; };
 // kept for anything that still wants a single answer: the FIRST group is the page's home
 const groupOf = p => groupsOf(p)[0];
+/* Is this page (or hub) placed ONLY in owner groups (Migrated to Software)? Then canSee opens it for the owner
+   alone -- the other admins too are kept out, by the page's place in the menu, not by a list of names. */
+function inOwnerGroupsOnly(id) {
+  const m = MERGED.find(x => x.id === id);   // called only after the shell has run (canSee needs ME)
+  if (m) return OWNER_GROUPS.has(m.group);
+  const p = PAGES.find(x => x.id === id);
+  if (!p) return false;
+  const gs = groupsOf(p);
+  return gs.length > 0 && gs.every(g => OWNER_GROUPS.has(g));
+}
 /* explicit per-container item order (numbers are scoped within each group's display list) */
 const NAV_ORDER = {
   "monthly-report": 1, "seasonal-report": 1.5, "analysis-by-category": 2, "things-to-do": 0.6, "bugs-requests": 0.5, "budget-planner": 0.4, "watchers": 0.4,
@@ -638,6 +663,8 @@ function heldDepts() {
 }
 function canSee(id) {
   if (!id || !ME) return false;
+  // a page placed only in owner groups (Migrated to Software) opens for the owner alone, admins included
+  if (inOwnerGroupsOnly(id)) return isOwner();
   if (ME.admin) return true;
   if (ADMIN_ONLY.has(id)) return false;
   const reports = ME.reports || [];
@@ -1636,11 +1663,12 @@ function buildNav() {
       }
     });
     display.sort((a, b) => (NAV_ORDER[a.id] || 50) - (NAV_ORDER[b.id] || 50));
-    if (!(ADMIN_GROUPS.has(g.key) && !(ME && ME.admin))) display.forEach(p => { if (!NAV_INDEX[p.id]) NAV_INDEX[p.id] = p; });
+    const shut = (ADMIN_GROUPS.has(g.key) && !(ME && ME.admin)) || (OWNER_GROUPS.has(g.key) && !isOwner());
+    if (!shut) display.forEach(p => { if (!NAV_INDEX[p.id]) NAV_INDEX[p.id] = p; });
     const items = display.filter(p => p.search.toLowerCase().includes(q));
     const planned = PLANNED.filter(p => p.group === g.key && p.title.toLowerCase().includes(q));
     if (!items.length && !planned.length) return;
-    if (ADMIN_GROUPS.has(g.key) && !(ME && ME.admin)) return;   // admin-only container
+    if (shut) return;   // admin-only or owner-only container
     // The admin container starts COLLAPSED on every sign-in (his ask). Once collapsed for
     // this browser session it behaves normally, so opening it mid-session sticks.
     try {
@@ -2267,14 +2295,14 @@ const ACL_DEPTS = [
   { id: "marketing", label: "Marketing",        icon: "megaphone", reports: ["marketing-overview", "target-map", "partnership-strategy", "source-report", "marketing-roi", "source-trace", "jobs-by-area", "relocation-trends", "organic-search"] },
   // granted on its own, and ALSO by holding Marketing (DEPT_IMPLIES)
   { id: "marketing-automations", label: "Marketing Automations", icon: "clock", reports: ["referral-candidates", "promised-reviews", "birdeye-sends", "angi-funnel", "photoshoot", "email-automations", "surveys", "quick-responses"] },
-  { id: "logistics", label: "Logistics",        icon: "tool",      reports: ["postcard-expenditure", "money-flow", "day-closing", "ld-planning", "foreman-closings", "packing-control", "packing-sales", "crew-salaries", "foreman-assessment", "fuel-control", "foreman-late"] },
+  { id: "logistics", label: "Logistics",        icon: "tool",      reports: ["postcard-expenditure", "ld-planning", "packing-control", "packing-sales", "crew-salaries", "fuel-control", "foreman-late"] },
   // its own tile since 2026-09-23; it used to ride in on Logistics
   { id: "different", label: "Different Analysis", icon: "compass", reports: ["straight-vs-local", "truck-economics", "bo-salary", "crew-pay-compare"] },
   // MUST mirror DEPT_REPORTS["hr"] in bridge/app.py. Employees answering the questionnaire
   // need NO grant at all — this tile is for HR: managing it and reading the results.
   { id: "hr",        label: "Human Resources", icon: "user",      reports: ["hr-questionnaire", "hr-responses", "hr-directory"] },
   { id: "customer-service", label: "Support Team", icon: "calendar", reports: ["cleanup", "conversations", "claims-analysis", "reviews-cases"] },
-  { id: "financial", label: "Financial",        icon: "trend",     reports: ["financial-overview", "month-outlook", "job-pnl", "flat-rate", "salaries", "bonus-system", "branch-owner", "fixed-costs", "pre-payroll", "cl-analysis", "postcard-purchases", "subscriptions", "watchers"] },
+  { id: "financial", label: "Financial",        icon: "trend",     reports: ["financial-overview", "month-outlook", "job-pnl", "flat-rate", "bonus-system", "branch-owner", "fixed-costs", "pre-payroll", "cl-analysis", "postcard-purchases", "subscriptions", "watchers"] },
   { id: "reviews",   label: "Quality Team",     icon: "star",      reports: ["review-performance", "reviews-reminders", "response-analysis", "review-settings", "surveys", "promised-reviews", "birdeye-sends", "email-automations", "review-map"] },
   // Tech Team: Website Forms & UTM only. Things to do + Data Migration stay ADMIN_ONLY.
   { id: "tech",      label: "Tech Team",        icon: "sliders",   reports: ["utm-campaigns", "census-data"] },
