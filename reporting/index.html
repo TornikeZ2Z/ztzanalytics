@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="3aac165ca5fa69e2e80f9b29002308959f72516b">
+<meta name="ztz-ref" content="a4b05a595734c545eb020c35f9b1419ffb9fda1f">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -231,6 +231,9 @@ const GROUPS = [
   // group - called Migrated to Software and hide it from everyone but me". OWNER-ONLY (OWNER_GROUPS below): not
   // the other admins either, and no department grants it, so nobody else reaches these pages.
   { key: "migrated",  title: "Migrated to Software" },
+  // Pages nobody but the owner opened (1 Dec 2026, his ask: "if the page is not really used - retire it"). Owner-only like
+  // "migrated", so he still sees them and one GROUP_OVERRIDE line brings one back. The Page Usage page shows why.
+  { key: "retired",   title: "Retired (not used)" },
   // Admin-only, and collapsed on first visit (see ADMIN_GROUPS / DEFAULT_COLLAPSED below).
   { key: "admin",     title: "Administration" },
 ];
@@ -239,11 +242,11 @@ const GROUPS = [
 const ADMIN_GROUPS = new Set(["admin"]);
 /* Groups only the owner sees -- not the other admins, and View as someone else hides them too, since ME is then
    that person. Still "access follows the group": the group is what is narrow, not a list of pages by name. */
-const OWNER_GROUPS = new Set(["migrated"]);
+const OWNER_GROUPS = new Set(["migrated", "retired"]);
 const OWNER_EMAILS = new Set(["tornike@ziptozipmoving.com"]);
 const isOwner = () => !!(ME && OWNER_EMAILS.has(String(ME.email || "").toLowerCase()));
 /* Groups that start collapsed the first time someone opens the portal. */
-const DEFAULT_COLLAPSED = ["admin", "migrated"];
+const DEFAULT_COLLAPSED = ["admin", "migrated", "retired"];
 
 /* Sidebar placement is decided HERE (id -> container), overriding whatever group a page
    module registered with — so restructures never require touching 20 page files. */
@@ -268,7 +271,7 @@ const GROUP_OVERRIDE = {
   // group sees it and decides its cards (access follows the group)
   "watchers": "financial",
   // Tech Team (Website Forms & UTM joined 2026-09-23, his call)
-  "utm-campaigns": "tech",
+  "utm-campaigns": "retired",   // 1 Dec 2026: nobody but the owner opened it in 60 days
   // Marketing — source attribution belongs with the marketing views
   // Source Analysis (2026-09-23): one source's leads, bookings, jobs and spend; first in the group
   "source-report": "marketing",
@@ -291,7 +294,7 @@ const GROUP_OVERRIDE = {
   // Organic Search (2026-09-24): Search Console folded by query, place and landing page, view only
   "organic-search": "marketing",
   // Marketing Automations (2026-09-23)
-  "angi-funnel": "marketing-automations",
+  "angi-funnel": "retired",     // 1 Dec 2026: 2 visits by others in 60 days
   // Promised Reviews and Birdeye Send-outs live in BOTH groups (10 Nov): Marketing Automations as
   // before, and Quality Team (Promised as a tab of Reviews, Birdeye as its own entry)
   "promised-reviews": ["marketing-automations", "reviews"],
@@ -302,7 +305,7 @@ const GROUP_OVERRIDE = {
   "email-automations": ["marketing-automations", "reviews"],
   "photoshoot": "marketing-automations",
   "referral-candidates": "marketing-automations",
-  "quick-responses": "marketing-automations",
+  "quick-responses": "retired", // 1 Dec 2026: the Reddit finder is paused (ZTZ-136); never opened by others
   // Company Overview
   "monthly-report": "company", "seasonal-report": "company", "analysis-by-category": "company",
   // Branch Owner Reports (was the CT Branch Report, ZTZ-44; moved here 2026-11-29, his words: "Move it to company
@@ -325,10 +328,12 @@ const GROUP_OVERRIDE = {
   // Logistics
   "log-foreman": "logistics", "log-packing": "logistics",
   // Financial
-  "fin-revenue": "financial", "fin-rr": "financial", "financial-overview": "financial", "month-outlook": "financial", "job-pnl": "financial", "flat-rate": "financial", "subscriptions": "financial", "fixed-costs": "financial", "pre-payroll": "financial", "salaries": "migrated", "branch-owner": "financial", "bo-salary": "different", "crew-pay-compare": "different", "cl-analysis": "financial", "postcard-purchases": "financial", "postcard-expenditure": "logistics", "money-flow": "migrated", "day-closing": "migrated", "ld-planning": "logistics", "foreman-closings": "migrated",
-  "packing-control": "logistics", "fuel-control": "logistics",
+  "fin-revenue": "financial", "fin-rr": "financial", "financial-overview": "financial", "month-outlook": "financial", "job-pnl": "financial", "flat-rate": "financial", "subscriptions": "financial", "fixed-costs": "financial", "pre-payroll": "financial", "salaries": "migrated", "branch-owner": "financial", "bo-salary": "different", "crew-pay-compare": "different", "straight-vs-local": "retired" /* 1 Dec 2026: unused */, "cl-analysis": "financial", "postcard-purchases": "financial", "postcard-expenditure": "logistics", "money-flow": "migrated", "day-closing": "migrated", "ld-planning": "migrated", "foreman-closings": "migrated",
+  "fuel-control": "logistics",
   "crew-salaries": "logistics",
-  "foreman-late": "logistics",
+  // 1 Dec 2026 (his ask, "if the page is not really used - retire it"): opened by others 3 and 2 times in 60 days,
+  // so they moved to the owner-only "Retired" group (and out of the Job Control hub)
+  "packing-control": "retired", "foreman-late": "retired",
   "foreman-assessment": "migrated",
   // (My Survey, hr-my-questionnaire, removed 2026-09-23: surveys are answered by emailed link)
   "hr-questionnaire": "hr", "hr-directory": "hr",
@@ -469,9 +474,10 @@ const PLANNED = [];  // all 16 General Overview pages are built
    `subnav: false` = one sidebar item, the views switch on the page (his mockup). */
 const MERGED = [
   { id: "job-control", group: "logistics", title: "Job Control", icon: "clipboard", subnav: false,
-    sub: "Fuel, trucks, packing and late arrivals, foreman by foreman.",
-    tabs: [["fuel-control", "Fuel Control"], ["truck-control", "Truck Control"],
-           ["packing-control", "Packing Control"], ["foreman-late", "Late Arrivals"]] },
+    sub: "Fuel and trucks, foreman by foreman.",
+    // 1 Dec 2026: Packing Control and Late Arrivals left the hub for the owner-only "Retired" group (opened by
+    // others 3 and 2 times in 60 days). Putting a pair back here and its GROUP_OVERRIDE to "logistics" restores it.
+    tabs: [["fuel-control", "Fuel Control"], ["truck-control", "Truck Control"]] },
   /* REVIEWS (Quality Team, 10 Nov 2026, his pick from the usage-based proposal): the review pages
      as one sidebar entry. Promised Reviews ALSO stays its own entry in Marketing Automations: a
      tab whose page belongs to another group too is shown there as itself (buildNav), and opening
@@ -1547,7 +1553,7 @@ const SEARCH_ALIASES = {
   "hr-questionnaire": "team surveys hr human resources questionnaire survey company wide feedback poll questions results",
   "hr-directory": "team directory people staff back office crew org employees roster emails",
   "quality-reviews": "reviews quality team foreman performance reasons why no review reminders promised settings links",
-  "job-control": "job control fuel control truck control packing control late arrivals wex fleet card swipes gas diesel rental card queue",
+  "job-control": "job control fuel control truck control wex fleet card swipes gas diesel rental card queue",
   // Company Overview
   "monthly-report": "monthly report month review presentation ppt slides jobs done vs hours worked jobs vs hours job hour efficiency all in one",
   "seasonal-report": "seasonal report season summer report may june july august peak season year over year netcash card goals foreman of the summer postcard yelp cpl",
@@ -2306,10 +2312,10 @@ const ACL_DEPTS = [
   { id: "sales",     label: "Sales",            icon: "funnel",    reports: ["sales-command", "sales-roster", "sales-of-the-month", "support-of-the-month", "demand-analysis", "conversations", "sales-trackers", "estimate-accuracy"] },
   { id: "marketing", label: "Marketing",        icon: "megaphone", reports: ["marketing-overview", "target-map", "partnership-strategy", "source-report", "marketing-roi", "source-trace", "jobs-by-area", "relocation-trends", "organic-search"] },
   // granted on its own, and ALSO by holding Marketing (DEPT_IMPLIES)
-  { id: "marketing-automations", label: "Marketing Automations", icon: "clock", reports: ["referral-candidates", "promised-reviews", "birdeye-sends", "angi-funnel", "photoshoot", "email-automations", "surveys", "quick-responses"] },
-  { id: "logistics", label: "Logistics",        icon: "tool",      reports: ["postcard-expenditure", "ld-planning", "packing-control", "packing-sales", "crew-salaries", "fuel-control", "foreman-late"] },
+  { id: "marketing-automations", label: "Marketing Automations", icon: "clock", reports: ["referral-candidates", "promised-reviews", "birdeye-sends", "photoshoot", "email-automations", "surveys"] },
+  { id: "logistics", label: "Logistics",        icon: "tool",      reports: ["postcard-expenditure", "packing-sales", "crew-salaries", "fuel-control"] },
   // its own tile since 2026-09-23; it used to ride in on Logistics
-  { id: "different", label: "Different Analysis", icon: "compass", reports: ["straight-vs-local", "truck-economics", "bo-salary", "crew-pay-compare"] },
+  { id: "different", label: "Different Analysis", icon: "compass", reports: ["truck-economics", "bo-salary", "crew-pay-compare"] },
   // MUST mirror DEPT_REPORTS["hr"] in bridge/app.py. Employees answering the questionnaire
   // need NO grant at all — this tile is for HR: managing it and reading the results.
   { id: "hr",        label: "Human Resources", icon: "user",      reports: ["hr-questionnaire", "hr-responses", "hr-directory"] },
@@ -2317,7 +2323,7 @@ const ACL_DEPTS = [
   { id: "financial", label: "Financial",        icon: "trend",     reports: ["financial-overview", "month-outlook", "job-pnl", "flat-rate", "bonus-system", "branch-owner", "fixed-costs", "pre-payroll", "cl-analysis", "postcard-purchases", "subscriptions", "watchers"] },
   { id: "reviews",   label: "Quality Team",     icon: "star",      reports: ["review-performance", "reviews-reminders", "response-analysis", "review-settings", "surveys", "promised-reviews", "birdeye-sends", "email-automations", "review-map"] },
   // Tech Team: Website Forms & UTM only. Things to do + Data Migration stay ADMIN_ONLY.
-  { id: "tech",      label: "Tech Team",        icon: "sliders",   reports: ["utm-campaigns", "census-data"] },
+  { id: "tech",      label: "Tech Team",        icon: "sliders",   reports: ["census-data"] },
   // Shift Supervisors (2026-11-13, ZTZ-92): Customer Lookup only. MUST mirror DEPT_REPORTS["shift-supervisors"].
   { id: "shift-supervisors", label: "Shift Supervisors", icon: "search", reports: ["customer-lookup"] },
   { id: "explorer",  label: "Data Explorer — the separate Data Management app", icon: "archive", reports: ["explorer"] },
