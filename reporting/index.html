@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="93ac7399413d3238c65e3a1baebc771a8d829c2f">
+<meta name="ztz-ref" content="a72f1bb697970a2284ed72e9422a20a2f5851743">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -328,7 +328,7 @@ const GROUP_OVERRIDE = {
   // Logistics
   "log-foreman": "logistics", "log-packing": "logistics",
   // Financial
-  "fin-revenue": "financial", "fin-rr": "financial", "financial-overview": "financial", "month-outlook": "financial", "job-pnl": "financial", "flat-rate": "financial", "subscriptions": "financial", "fixed-costs": "financial", "pre-payroll": "financial", "salaries": "migrated", "branch-owner": "financial", "bo-salary": "different", "crew-pay-compare": "different", "straight-vs-local": "retired" /* 1 Dec 2026: unused */, "cl-analysis": "financial", "postcard-purchases": "financial", "postcard-expenditure": "logistics", "money-flow": "migrated", "day-closing": "migrated", "ld-planning": "migrated", "foreman-closings": "migrated",
+  "fin-revenue": "financial", "fin-rr": "financial", "financial-overview": "financial", "month-outlook": "financial", "job-pnl": "financial", "flat-rate": "financial", "subscriptions": "financial", "fixed-costs": "financial", "pre-payroll": "migrated" /* 1 Dec 2026: crew pay is worked out in the app; the closing sheet it checked stopped 22 Nov */, "salaries": "migrated", "branch-owner": "financial", "bo-salary": "different", "crew-pay-compare": "different", "straight-vs-local": "retired" /* 1 Dec 2026: unused */, "cl-analysis": "financial", "postcard-purchases": "financial", "postcard-expenditure": "logistics", "money-flow": "migrated", "day-closing": "migrated", "ld-planning": "logistics" /* 1 Dec 2026: back -- the app has had no long-distance trips yet (Software chat) */, "foreman-closings": "migrated",
   "fuel-control": "logistics",
   "crew-salaries": "logistics",
   // 1 Dec 2026 (his ask, "if the page is not really used - retire it"): opened by others 3 and 2 times in 60 days,
@@ -2313,14 +2313,14 @@ const ACL_DEPTS = [
   { id: "marketing", label: "Marketing",        icon: "megaphone", reports: ["marketing-overview", "target-map", "partnership-strategy", "source-report", "marketing-roi", "source-trace", "jobs-by-area", "relocation-trends", "organic-search"] },
   // granted on its own, and ALSO by holding Marketing (DEPT_IMPLIES)
   { id: "marketing-automations", label: "Marketing Automations", icon: "clock", reports: ["referral-candidates", "promised-reviews", "birdeye-sends", "photoshoot", "email-automations", "surveys"] },
-  { id: "logistics", label: "Logistics",        icon: "tool",      reports: ["postcard-expenditure", "packing-sales", "crew-salaries", "fuel-control"] },
+  { id: "logistics", label: "Logistics",        icon: "tool",      reports: ["postcard-expenditure", "ld-planning", "packing-sales", "crew-salaries", "fuel-control"] },
   // its own tile since 2026-09-23; it used to ride in on Logistics
   { id: "different", label: "Different Analysis", icon: "compass", reports: ["truck-economics", "bo-salary", "crew-pay-compare"] },
   // MUST mirror DEPT_REPORTS["hr"] in bridge/app.py. Employees answering the questionnaire
   // need NO grant at all — this tile is for HR: managing it and reading the results.
   { id: "hr",        label: "Human Resources", icon: "user",      reports: ["hr-questionnaire", "hr-responses", "hr-directory"] },
   { id: "customer-service", label: "Support Team", icon: "calendar", reports: ["cleanup", "conversations", "claims-analysis", "reviews-cases"] },
-  { id: "financial", label: "Financial",        icon: "trend",     reports: ["financial-overview", "month-outlook", "job-pnl", "flat-rate", "bonus-system", "branch-owner", "fixed-costs", "pre-payroll", "cl-analysis", "postcard-purchases", "subscriptions", "watchers"] },
+  { id: "financial", label: "Financial",        icon: "trend",     reports: ["financial-overview", "month-outlook", "job-pnl", "flat-rate", "bonus-system", "branch-owner", "fixed-costs", "cl-analysis", "postcard-purchases", "subscriptions", "watchers"] },
   { id: "reviews",   label: "Quality Team",     icon: "star",      reports: ["review-performance", "reviews-reminders", "response-analysis", "review-settings", "surveys", "promised-reviews", "birdeye-sends", "email-automations", "review-map"] },
   // Tech Team: Website Forms & UTM only. Things to do + Data Migration stay ADMIN_ONLY.
   { id: "tech",      label: "Tech Team",        icon: "sliders",   reports: ["census-data"] },
