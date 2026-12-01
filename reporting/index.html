@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="6efc3aae9b2baa4eaa849fdf6b4d1bac9f4f463b">
+<meta name="ztz-ref" content="4fcfe12457a437fdfcf220692ade845a44a501a7">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -260,7 +260,7 @@ const GROUP_OVERRIDE = {
   "things-to-do": "admin", "data-migration": "admin", "bugs-requests": "admin",
   // 2026-11-19 (ZTZ-133): the Ads Budget Planner is admins-only until he grants it, so it lives in Administration
   "budget-planner": "admin",
-  "ad-plan": "admin",           // ZTZ-202: Ad Spend Plan, admins only (beside the Ads Budget Planner)
+  "ad-plan": "admin",           // ZTZ-202: Operating Plan (was Ad Spend Plan), admins only (beside the Ads Budget Planner)
   "transcripts": "admin",       // ZTZ-201: Call Transcripts, admins only (customers' words)
   // 2026-11-30 (his ask): MIGRATED TO SOFTWARE, owner-only. The Software chat confirmed ziptozip.app now does these
   // pages' job (checked against the app's main, 29 Nov): Money Flow (/admin/money-flow, history imported 27 Nov), Day
@@ -1478,7 +1478,7 @@ const NAV_TITLES = {
   "sales-roster": "Sales team",
   "things-to-do": "Things to do",
   "budget-planner": "Ads Budget Planner",
-  "ad-plan": "Ad Spend Plan",
+  "ad-plan": "Operating Plan",
   "transcripts": "Call Transcripts",
   "watchers": "Watchers",
   "analysis-by-category": "Custom Breakdown",
@@ -1617,7 +1617,7 @@ const SEARCH_ALIASES = {
   "refresh-log": "refresh log pipeline curation raw source timing history update run duration",
   "admin-activity": "user activity log logins sign in sessions who logged in usage time spent engaged audit trail seen last active adoption",
   "transcripts": "call transcripts calls text txt ringsense recording what was said sales person rep daily download zip claude analysis ruso",
-  "ad-plan": "ad spend plan winter budget channels states areas raise cut stop test cost per booking marginal next booking booking rate falloff roas roi profit per dollar crews crew floor pools focus elasticity evidence proof google local yelp angi meta postcards marketing recommendation",
+  "ad-plan": "operating plan crews schedule month by month jobs needed jobs a crew floor where we stand pace salespeople hires this week ad spend plan winter budget channels states areas raise cut stop test cost per booking marginal next booking booking rate falloff roas roi profit per dollar crews crew floor pools focus elasticity evidence proof google local yelp angi meta postcards marketing recommendation",
   "budget-planner": "ads budget planner projection forecast spend roi return channels states google local yelp angi thumbtack morning jobs foremen what if",
   "watchers": "watchers watch alerts pulse idle trucks rentals lead sources no jobs break even data feeds late loopholes",
   "bugs-requests": "bugs requests bug report submit a bug change request feature issue problem ticket zp board claude code token screenshot",
@@ -2597,7 +2597,7 @@ registerPage({
 <script src="pages/things-to-do.js?v=5"></script>
 <script src="pages/bugs-requests.js?v=2"></script>
 <script src="pages/budget-planner.js?v=2"></script>
-<script src="pages/ad-plan.js?v=9"></script>
+<script src="pages/ad-plan.js?v=10"></script>
 <script src="pages/transcripts.js?v=4"></script>
 <script src="pages/watchers.js?v=4"></script>
 <script src="pages/conversations.js?v=15"></script>

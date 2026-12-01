@@ -1,4 +1,8 @@
-/* AD SPEND PLAN (ZTZ-202) — where to raise the ad budget, where to cut it, and which areas to focus on this winter.
+/* OPERATING PLAN (ZTZ-202; page id ad-plan) — month by month from Dec 2026 to Sep 2027, run from the crew ramp: where
+   we stand, the plan table (crews and jobs a crew typed here), a strip per department, this week's lines. Built
+   hourly by src/op_plan.py; see "the Operating Plan" section below. It grew out of, and still holds (folded):
+
+   AD SPEND PLAN — where to raise the ad budget, where to cut it, and which areas to focus on this winter.
 
    His words (1 Dec 2026): "with the todays staff how it should be re-arranged, where should we rise quantities"; then,
    on version 1: "kinda good looking but stupid ... we may rise a budget just to have jobs for the crews so we can hold
@@ -57,6 +61,14 @@
       "G Cells", "Update Date"] },
   };
   DS.ap_kpi = { table: "mart_adplan_kpi", cols: ["Company", "Month", "Kpi", "Kind", "Value", "Partial", "Basis", "Update Date"] };
+  /* the Operating Plan's marts (src/op_plan.py). The typed crews and floor are NOT a dataset: they come live from /api/_opplan */
+  DS.op_month = { table: "mart_opplan_month", cols: ["Month", "Pool", "Crews", "Floor", "Crews Default", "Floor Default", "Pace Rough", "Jobs Need", "Jobs Levers", "Jobs Levers Low", "Jobs Actual",
+    "Booked Now", "Booked LY", "Final LY", "Pace", "Book Need", "No Budget", "Angi", "Paid Need", "Desk Rate", "Leads Need", "Leads Have", "Ads", "Ads Now",
+    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Bill", "Contribution", "Profit Target", "Profit Levers",
+    "Crews Typed", "Floor Typed", "Update Date"] };
+  DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
+    "Bookings Plan", "Mult", "Why", "Cap"] };
+  DS.op_reads = { table: "mart_opplan_reads", cols: ["Pos", "Dept", "Level", "Text", "Metric", "Value"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
   const DEC = {
@@ -68,7 +80,8 @@
   const POOLS = ["NJ + NY", "PA + DE + MD", "CT + MA + RI"];
   const POOL_STATES = { "NJ + NY": ["NJ", "NY"], "PA + DE + MD": ["PA", "DE", "MD", "VA"], "CT + MA + RI": ["CT", "MA"] };
   const YEAR = { ok: "read", confounded: "can't be read", none: "no comparison" };
-  const S = { data: null, open: null, charts: [], kpi: null, month: null, review: null, reviewErr: null, calc: null, edit: null, goalsOpen: false, moreOpen: false };
+  const S = { data: null, open: null, charts: [], kpi: null, month: null, review: null, reviewErr: null, calc: null, edit: null, goalsOpen: false, moreOpen: false,
+    op: { rows: [], by: {}, ads: [], reads: [] }, inputs: null, inputsErr: null, opEdit: null, folds: {} };
 
   const HOW = "<p><b>The question, per channel and state:</b> does the next dollar bring a booking worth more than it costs? "
     + "A booking <b>earns</b> its jobs' winter profit (the closing sheet's “Profit per Job”: the bill less that job's own crew, truck and "
@@ -140,13 +153,6 @@
     if (a == null) return "—";
     if (b == null || Math.abs(b - a) < 0.0005) return pct1(a);
     return pct1(a) + ' <span class="asp-faint">→ ' + pct1(b) + "</span>";
-  }
-
-  function head() {
-    return RSC.pageHeadHtml({ title: "Ad Spend Plan", key: "ad-plan", chip: "Recommendation for marketing",
-      sub: "What to do with the ad budget this winter, how the month is going against its goals, and each department's projects. "
-        + "How we worked it out is folded at the bottom.",
-      howTitle: "How it's decided", how: HOW });
   }
 
   /* ---------------------------------------------------------------- the answer */
@@ -922,27 +928,308 @@
       + '<details class="asp-more" data-fold="goals"' + (S.goalsOpen ? " open" : "") + "><summary>All numbers and goals · set next month's goals here</summary>" + reviewHtml() + "</details>";
   }
 
+  /* ================================================================ the Operating Plan (ZTZ-202, 1 Dec 2026, late)
+     The owner's ask: turn this page into "how to act" month by month, run from the crew ramp; he approved the proposal
+     ("Yes, build it"). Reality on top (where this month is heading), then the plan table (crews and jobs a crew are
+     typed here by anyone with the page), one strip per department, and this week's lines. Everything the Ad Spend
+     Plan showed stays, folded under "Marketing detail". Built hourly by src/op_plan.py (mart_opplan_month / _ads /
+     _reads). A typed value is read back from /api/_opplan (bridge/op_plan_inputs.py), never from the mart: the mart
+     only has it after the next run. Totals only: no customer and no staff names. */
+  const OP_MONTHS = ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08", "2027-09"];
+  const OP_POOLS = ["NJ+NY", "PA+DE+MD", "CT+MA+RI"];
+  const OP_SAY = { "NJ+NY": "NJ + NY", "PA+DE+MD": "PA + DE + MD", "CT+MA+RI": "CT + MA + RI", All: "All pools" };
+  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Update Date)$/;
+  const OP_LEVEL = { act: "Act", watch: "Watch", ok: "OK" };
+  const OP_HOW = "<p><b>The plan starts from the crews.</b> Jobs needed = crews × jobs a crew. Both are typed in the plan table; "
+    + "the defaults are the owner's crew ramp. A month's jobs are booked about half in that month, 42% the month before and 8% earlier, "
+    + "so each month's bookings look ahead.</p>"
+    + "<p><b>What the levers bring</b> adds up three things: bookings that come without ad money (repeat, referral and organic: last "
+    + "year's same month at this year's level), Angi as it is, and paid leads at the sales desk's booking rate. Experienced salespeople "
+    + "get leads first, up to 300 each; newer salespeople book at 55–80% of their rate. Ad money goes up in a platform and state only "
+    + "while the next booking costs less than it is worth. The low case uses November's lower booking rate.</p>"
+    + "<p><b>Where we stand</b> compares today's bookings for the month with the same day last year and with how that month ended. "
+    + "The pace is in jobs (bookings × the jobs a booking brings). With fewer than 15 bookings at this point last year it is only rough, and the page says so.</p>"
+    + "<p><b>Salespeople.</b> “Planned desk” is a model: today's desk aged month by month, some leaving, plus the hires the plan needs. "
+    + "The Sales strip shows the real desk: salespeople with 30+ leads last month. Booking rates are read two months back, because last "
+    + "month's leads haven't had time to book.</p>"
+    + "<p><b>Profit</b> = jobs × the month's usual bill × 69%, less $500 a job (and $60 more in December–March), less ad money and "
+    + "$69k of overhead a month.</p>"
+    + "<p>A reporting page: nothing here changes the software, a price or an ad account.</p>"
+    + "<p><b>Marketing detail (the Ad Spend Plan)</b></p>";
+  const opConv = r => { const o = {}; for (const k in r) o[k] = OP_TEXT.test(k) ? r[k] : num(r[k]); return o; };
+  const mShort = m => monthName(m).split(" ")[0];
+  const mLong = m => { const [y, mo] = String(m).split("-"); return new Date(Date.UTC(+y, +mo - 1, 15)).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }); };
+  const int0 = v => v == null || !isFinite(v) ? "—" : Math.round(v).toLocaleString("en-US");
+  const kk = v => v == null || !isFinite(v) ? "—" : (v < 0 ? "−" : "") + "$" + Math.round(Math.abs(v) / 1000).toLocaleString("en-US") + "k";
+
+  function opPrep(mo, ads, reads) {
+    const rows = (mo || []).map(opConv), by = {};
+    rows.forEach(r => { by[r.Month + "|" + r.Pool] = r; });
+    return { rows, by, ads: (ads || []).map(opConv), reads: (reads || []).map(opConv).sort((a, b) => (a.Pos || 0) - (b.Pos || 0)) };
+  }
+  const opRow = (m, p) => S.op.by[m + "|" + p] || {};
+  /* the plan month the engine built for (its "today" is New York's): the first one carrying the books */
+  function opCur() {
+    const withBooks = OP_MONTHS.filter(m => num(opRow(m, "All")["Booked Now"]) != null || num(opRow(m, "All").Pace) != null);
+    if (withBooks.length) return withBooks[0];
+    const u = String((S.op.rows[0] || {})["Update Date"] || new Date().toISOString()).slice(0, 7);
+    return u < OP_MONTHS[0] ? OP_MONTHS[0] : u > OP_MONTHS[OP_MONTHS.length - 1] ? OP_MONTHS[OP_MONTHS.length - 1] : u;
+  }
+  const opReady = () => !!(S.inputs && S.inputs.ready);
+  function opTyped(kind, m, pool) {
+    const x = ((S.inputs || {}).inputs || []).find(r => r.kind === kind && r.month === m && (r.pool || "") === (pool || ""));
+    return x && x.value != null ? Number(x.value) : null;
+  }
+  /* what to show: the typed value if there is one, else the engine's default (so a cleared value shows the true
+     default at once). "wait" marks a value the plan hasn't been rebuilt with yet. */
+  const opDef = (r, k) => (num(r[k + " Default"]) != null ? num(r[k + " Default"]) : num(r[k]));
+  function opCrews(m, pool) {
+    const t = opTyped("crews", m, pool), r = opRow(m, pool), v = t != null ? t : opDef(r, "Crews");
+    return { v, def: opDef(r, "Crews"), typed: t != null, wait: opReady() && num(r.Crews) != null && v !== num(r.Crews) };
+  }
+  function opCrewsAll(m) {
+    const xs = OP_POOLS.map(p => opCrews(m, p));
+    return { v: xs.every(x => x.v == null) ? null : xs.reduce((a, x) => a + (x.v || 0), 0), typed: xs.some(x => x.typed), wait: xs.some(x => x.wait) };
+  }
+  function opFloor(m) {
+    const t = opTyped("floor", m, ""), r = opRow(m, "All"), v = t != null ? t : opDef(r, "Floor");
+    return { v, def: opDef(r, "Floor"), typed: t != null, wait: opReady() && num(r.Floor) != null && v !== num(r.Floor) };
+  }
+  function opNeed(m, pool) {
+    const c = pool === "All" ? opCrewsAll(m) : opCrews(m, pool), f = opFloor(m);
+    return c.v == null || f.v == null ? null : c.v * f.v;
+  }
+  async function opApi(body) {
+    const opt = { headers: { "Authorization": "Bearer " + ZTZ.getToken() }, cache: "no-store" };
+    if (body) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    const r = await fetch(ZTZ.API + "/api/_opplan", opt);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error || ("HTTP " + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  async function loadInputs() {
+    try { S.inputs = await opApi(); S.inputsErr = null; }
+    catch (e) { S.inputs = { ready: false, inputs: [], log: [] }; S.inputsErr = e.message; }
+  }
+
+  function opHead() {
+    return RSC.pageHeadHtml({ title: "Operating plan", key: "ad-plan", chip: "Dec 2026 → Sep 2027 · updated hourly",
+      sub: "Month by month: the crews we plan, the jobs they need, what bookings, salespeople and ad money bring, and where this month is heading.",
+      howTitle: "How it's worked out", how: OP_HOW + HOW });
+  }
+
+  function standHtml() {
+    const cur = opCur(), nxt = addM(cur, 1);
+    const card = p => {
+      const r = opRow(cur, p), c = opCrews(cur, p), f = opFloor(cur), need = opNeed(cur, p), pc = num(r.Pace), done = num(r["Jobs Actual"]);
+      const short = need != null && pc != null ? need - Math.round(pc) : null;      // against the rounded pace it is shown beside
+      const word = num(r["Pace Rough"]) === 1 ? "roughly" : "about";
+      const tone = short == null ? "none" : short > 0.5 ? (short > 0.2 * need ? "bad" : "warn") : "ok";
+      return '<section class="asp-op-card asp-op-' + tone + '"><h3>' + esc(OP_SAY[p]) + "</h3>"
+        + '<div class="asp-op-big">' + (pc == null ? "Too early to tell" : "Heading for " + word + " " + int0(pc) + " jobs") + "</div>"
+        + '<div class="asp-op-line">Needs <b>' + int0(need) + "</b>: " + (c.v == null ? "—" : n1(c.v)) + " crews × " + (f.v == null ? "—" : n1(f.v)) + " jobs a crew"
+        + (short == null ? "" : short > 0.5 ? ' · <span class="asp-op-short">' + word + " " + int0(short) + " short</span>" : ' · <span class="asp-op-fine">on track</span>') + "</div>"
+        + '<div class="asp-faint">' + int0(num(r["Booked Now"]) || 0) + " booked so far · " + int0(num(r["Booked LY"]) || 0) + " at this point last year, "
+        + int0(num(r["Final LY"]) || 0) + " by the month's end" + (done ? " · " + int0(done) + " jobs done" : "")
+        + (pc != null && word === "roughly" ? " · few bookings last year to go on, so the pace is rough" : "") + "</div></section>";
+    };
+    const next = OP_MONTHS.includes(nxt) ? '<p class="asp-op-next"><b>' + esc(mLong(nxt)) + " so far:</b> " + OP_POOLS.map(p => {
+      const r = opRow(nxt, p);
+      return esc(OP_SAY[p]) + " " + int0(num(r["Booked Now"]) || 0) + " booked (" + int0(num(r["Booked LY"]) || 0) + " at this point last year)";
+    }).join(" · ") + ".</p>" : "";
+    return '<h2 class="asp-h2">Where we stand · ' + esc(mLong(cur)) + '</h2><div class="asp-op-cards">' + OP_POOLS.map(card).join("") + "</div>" + next;
+  }
+
+  function planHtml() {
+    const cur = opCur(), can = opReady(), A = m => opRow(m, "All");
+    const cc = m => (m === cur ? " asp-op-cur" : "");
+    const row = (label, cell) => "<tr><th>" + label + "</th>" + OP_MONTHS.map(m => '<td class="num' + cc(m) + '">' + cell(m) + "</td>").join("") + "</tr>";
+    const wait = x => (x.wait ? '<span class="asp-op-wait" title="Shows in the plan after the next hourly update">•</span>' : "");
+    const crews = row("Crews", m => {
+      const c = opCrewsAll(m);
+      return '<button type="button" class="asp-op-cb' + (c.typed ? " asp-op-typed" : "") + (S.opEdit === m ? " on" : "") + '" data-opm="' + m + '" title="Change the crews of '
+        + esc(mLong(m)) + ', by pool"' + (can ? "" : " disabled") + ">" + (c.v == null ? "—" : n1(c.v)) + "</button>" + wait(c);
+    });
+    const floor = row("Jobs a crew", m => {
+      const f = opFloor(m), d = f.def;
+      return '<input class="asp-op-in' + (f.typed ? " asp-op-typed" : "") + '" data-opf="' + m + '" inputmode="decimal" value="' + (f.typed ? esc(String(f.v)) : "")
+        + '" placeholder="' + (d == null ? "" : esc(String(d))) + '" aria-label="Jobs a crew, ' + esc(mLong(m)) + '"' + (can ? "" : " disabled") + ">" + wait(f);
+    });
+    const ed = S.opEdit ? '<div class="asp-op-ed" data-m="' + S.opEdit + '"><b>Crews in ' + esc(mLong(S.opEdit)) + "</b>" + OP_POOLS.map(p => {
+      const c = opCrews(S.opEdit, p), d = c.def;
+      return "<label>" + esc(OP_SAY[p]) + ' <input class="asp-op-in" data-opp="' + esc(p) + '" inputmode="numeric" value="' + (c.typed ? esc(String(c.v)) : "")
+        + '" placeholder="' + (d == null ? "" : esc(String(d))) + '"></label>';
+    }).join("") + '<button type="button" class="asp-btn asp-op-save">Save</button><button type="button" class="asp-btn asp-op-cancel">Cancel</button>'
+      + '<span class="asp-faint">Leave a box empty for the default.</span></div>' : "";
+    return '<h2 class="asp-h2">The plan</h2>'
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-op-t"><thead><tr><th></th>'
+      + OP_MONTHS.map(m => '<th class="num">' + esc(mShort(m)) + (m === cur ? " ◂" : "") + "</th>").join("") + "</tr></thead><tbody>"
+      + crews + floor
+      + row("Jobs needed", m => "<b>" + int0(opNeed(m, "All")) + "</b>")
+      + row("Levers bring", m => int0(num(A(m)["Jobs Levers"])) + '<div class="asp-faint">low ' + int0(num(A(m)["Jobs Levers Low"])) + "</div>")
+      + row("Actual / pace", m => m < cur ? int0(num(A(m)["Jobs Actual"]))
+        : m === cur ? (num(A(m).Pace) == null ? '<span class="asp-faint">too early</span>' : (num(A(m)["Pace Rough"]) === 1 ? "roughly " : "about ") + int0(num(A(m).Pace))) + '<div class="asp-faint">' + int0(num(A(m)["Jobs Actual"]) || 0) + " done</div>"
+        : '<span class="asp-faint">·</span>')
+      + row("Salespeople: needed / planned desk", m => n1(num(A(m)["Reps Need Real"])) + " / " + n1(num(A(m)["Reps Have"]))
+        + (num(A(m).Hires) ? '<div class="asp-faint">needs ' + int0(num(A(m).Hires)) + " to start in " + esc(mShort(m)) + "</div>" : ""))
+      + row("Ad money $k", m => (num(A(m).Ads) == null ? "—" : n1(num(A(m).Ads) / 1000)))
+      + row("Profit $k (levers)", m => (num(A(m)["Profit Levers"]) == null ? "—" : int0(num(A(m)["Profit Levers"]) / 1000)))
+      + "</tbody></table></div>" + ed + "</div>"
+      + '<p class="asp-lead asp-op-note">Changes show in the plan after the next hourly update. '
+      + (can ? "Anyone with this page can type the crews (click a month: one number per pool) and the jobs a crew. Bold is typed; the rest is the default crew ramp. Every change is logged."
+        : "Typing the crews and the jobs a crew opens once the page's inputs are set up." + (S.inputsErr ? " (" + esc(S.inputsErr) + ")" : ""))
+      + " “Levers bring” is what bookings, the sales desk and the ad money in the plan deliver; “low” is with November's booking rate. “Planned desk” is a model (today's desk plus the hires the plan needs), not a headcount.</p>";
+  }
+
+  function stripsHtml() {
+    const cur = opCur(), a = opRow(cur, "All");
+    const mv = k => { const r = S.op.reads.find(x => x.Metric === k); return r ? num(r.Value) : null; };
+    const es = mv("exp_share"), tg = mv("exp_share_target") || 0.7, er = mv("exp_rate"), nr = mv("new_rate"), desk = mv("desk_working");
+    const ym = k => { const v = mv(k); return v ? String(Math.round(v)).slice(0, 4) + "-" + String(Math.round(v)).slice(4, 6) : null; };
+    const sm = ym("share_month"), rm = ym("rate_month");
+    const price = S.op.reads.find(r => r.Dept === "Price" && r.Text);
+    const strip = (name, big, small) => '<section class="asp-op-strip"><h3>' + name + '</h3><div class="asp-op-sv">' + big + "</div>" + (small ? '<div class="asp-faint">' + small + "</div>" : "") + "</section>";
+    return '<div class="asp-op-strips">'
+      + strip("Sales", es == null ? "—" : pct(es) + " of leads went to experienced salespeople" + (sm ? " in " + esc(mShort(sm)) : ""),
+        "The target is " + pct(tg) + "."
+        + (desk != null ? " Working desk" + (sm ? " in " + esc(mShort(sm)) : "") + ": " + int0(desk) + " salespeople with 30+ leads." : "")
+        + (er != null && nr != null ? " " + (rm ? "In " + esc(mShort(rm)) + " (the last month whose leads have had time to book)" : "Lately") + " they booked " + pct1(er) + " of paid leads; newer salespeople " + pct1(nr) + "." : "")
+        + (num(a["Reps Have"]) != null ? " The plan for " + esc(mShort(cur)) + ": " + n1(num(a["Reps Need Real"])) + " needed for the leads, " + n1(num(a["Reps Have"])) + " on the planned desk (a model)." : ""))
+      + strip("Marketing", moneyK(num(a.Ads)) + " ad money in " + esc(mShort(cur)),
+        "The plan for the month; today's level is " + moneyK(num(a["Ads Now"])) + ". Each platform and state is folded below.")
+      + strip("Price", price ? esc(price.Text) : "—", "")
+      + strip("Finance", kk(num(a["Profit Levers"])) + " profit in " + esc(mShort(cur)),
+        "On what the levers bring, after ad money and overhead. With every crew at its jobs: " + kk(num(a["Profit Target"])) + ".")
+      + "</div>";
+  }
+
+  function weekHtml() {
+    const rows = S.op.reads.filter(r => r.Text);
+    if (!rows.length) return "";
+    const order = ["Operations", "Sales", "Marketing", "Price", "Finance"];
+    const pos = x => (order.indexOf(x) < 0 ? order.length : order.indexOf(x));
+    const depts = [...new Set(rows.map(r => r.Dept))].sort((x, y) => pos(x) - pos(y));
+    return '<h2 class="asp-h2">This week</h2><div class="asp-op-week">' + depts.map(dp => '<div><div class="asp-pjh">' + esc(dp) + "</div>"
+      + rows.filter(r => r.Dept === dp).map(r => {
+        const lv = OP_LEVEL[r.Level] ? r.Level : "ok";
+        return '<div class="asp-op-wl asp-op-l-' + lv + '"><span class="asp-op-tag">' + OP_LEVEL[lv] + "</span> " + esc(r.Text) + "</div>";
+      }).join("") + "</div>").join("") + "</div>";
+  }
+
+  function opPoolHtml() {
+    const c = (v, f) => '<td class="num">' + (f || int0)(v) + "</td>";
+    const body = OP_MONTHS.map(m => OP_POOLS.concat(["All"]).map((p, i) => {
+      const r = opRow(m, p);
+      return "<tr" + (p === "All" ? ' class="asp-op-all"' : "") + "><td>" + (i === 0 ? "<b>" + esc(mShort(m)) + "</b>" : "") + "</td><td>" + esc(OP_SAY[p]) + "</td>"
+        + c(num(r.Crews), n1) + c(num(r.Floor), n1) + c(num(r["Jobs Need"])) + c(num(r["Jobs Levers"])) + c(num(r["Book Need"])) + c(num(r["No Budget"])) + c(num(r.Angi), n1)
+        + c(num(r["Paid Need"])) + c(num(r["Desk Rate"]), pct1) + c(num(r["Leads Need"])) + c(num(r["Leads Have"])) + c(num(r.Ads), moneyK) + c(num(r["Gap Jobs"])) + "</tr>";
+    }).join("")).join("");
+    return '<p class="asp-lead">As of the last hourly update. Bookings needed look ahead (half of a month\'s jobs are booked that month, the rest earlier). '
+      + "“Jobs short” is what the bookings, the desk and the ad money in the plan leave open: what price or more leads would have to cover.</p>"
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-op-pm"><thead><tr><th>Month</th><th>Pool</th><th class="num">Crews</th><th class="num">Jobs a crew</th>'
+      + '<th class="num">Jobs needed</th><th class="num">Levers bring</th><th class="num">Bookings needed</th><th class="num">No ad money</th><th class="num">Angi</th>'
+      + '<th class="num">Paid needed</th><th class="num">Booking rate</th><th class="num">Leads needed</th><th class="num">Leads coming</th><th class="num">Ad money</th>'
+      + '<th class="num">Jobs short</th></tr></thead><tbody>' + body + "</tbody></table></div></div>";
+  }
+
+  function opAdsHtml() {
+    const cur = opCur(), by = {};
+    S.op.ads.forEach(a => {
+      const k = a.Platform + "|" + a.State;
+      (by[k] = by[k] || { p: a.Platform, s: a.State, now: num(a["Spend Now"]) || 0, m: {} }).m[a.Month] = a;
+    });
+    const plan = (x, m) => num((x.m[m] || {})["Spend Plan"]) || 0;
+    const rows = Object.values(by).filter(x => Math.max(x.now, ...OP_MONTHS.map(m => plan(x, m))) >= 100)
+      .sort((x, y) => String(x.p).localeCompare(String(y.p)) || String(x.s).localeCompare(String(y.s)));
+    if (!rows.length) return '<p class="asp-lead">No ad rows yet.</p>';
+    const cell = (x, m) => {
+      const a = x.m[m] || {}, mu = num(a.Mult), v = plan(x, m);
+      const cls = a.Cap === "test" ? "asp-op-test" : mu != null && mu > 1.001 ? "asp-up" : mu != null && mu < 0.999 ? "asp-down" : "";
+      return '<td class="num' + (m === cur ? " asp-op-cur" : "") + '"' + (a.Why ? ' title="' + esc(mShort(m) + ": " + a.Why) + '"' : "") + ">"
+        + (cls ? '<span class="' + cls + '">' + moneyK(v) + "</span>" : moneyK(v)) + "</td>";
+    };
+    const body = rows.map(x => "<tr><td><b>" + esc(x.p) + "</b></td><td>" + esc(x.s === "All" ? "All states" : x.s) + '</td><td class="num">' + moneyK(x.now) + "</td>"
+      + OP_MONTHS.map(m => cell(x, m)).join("") + '<td class="asp-op-why">' + esc((x.m[cur] || {}).Why || "") + "</td></tr>").join("");
+    const foot = '<tr><td colspan="2">Total</td><td class="num">' + moneyK(rows.reduce((s, x) => s + x.now, 0)) + "</td>"
+      + OP_MONTHS.map(m => '<td class="num">' + moneyK(rows.reduce((s, x) => s + plan(x, m), 0)) + "</td>").join("") + "<td></td></tr>";
+    return '<p class="asp-lead">The ad money in the plan, by month. Green is a raise against that month\'s usual level, orange a cut, blue a Google test raise. '
+      + "The last column is " + esc(mShort(cur)) + "'s reason; hover a month for its own. A recommendation for marketing only.</p>"
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-op-ads"><thead><tr><th>Platform</th><th>State</th><th class="num">Today</th>'
+      + OP_MONTHS.map(m => '<th class="num">' + esc(mShort(m)) + "</th>").join("") + "<th>Why (" + esc(mShort(cur)) + ")</th></tr></thead><tbody>" + body
+      + "</tbody><tfoot>" + foot + "</tfoot></table></div></div>";
+  }
+
+  function bindOp(host) {
+    const keep = () => { const y = window.scrollY; paint(host); window.scrollTo(0, y); };
+    const parse = s => { const t = String(s == null ? "" : s).replace(/[,\s]/g, ""); if (!t) return null; const f = Number(t); return isFinite(f) ? f : NaN; };
+    const save = async bodies => {
+      try { for (const b of bodies) await opApi(b); }
+      catch (e) { alert("That wasn't saved: " + e.message); }
+      await loadInputs();                 // read back what the table holds now, saved or not
+      keep();
+    };
+    host.querySelectorAll(".asp-op-cb").forEach(b => b.onclick = () => {
+      const m = b.getAttribute("data-opm");
+      S.opEdit = S.opEdit === m ? null : m;
+      keep();
+      const first = host.querySelector(".asp-op-ed input");
+      if (first) first.focus();
+    });
+    host.querySelectorAll("input[data-opf]").forEach(inp => inp.onchange = () => {
+      const m = inp.getAttribute("data-opf"), v = parse(inp.value);
+      if (v !== null && (isNaN(v) || v < 5 || v > 40)) { inp.setCustomValidity("Jobs a crew is a number from 5 to 40"); inp.reportValidity(); return; }
+      inp.setCustomValidity("");
+      if (v === opTyped("floor", m, "")) return;
+      save([{ kind: "floor", month: m, pool: "", value: v }]);
+    });
+    const ed = host.querySelector(".asp-op-ed");
+    if (!ed) return;
+    ed.querySelector(".asp-op-cancel").onclick = () => { S.opEdit = null; keep(); };
+    ed.querySelector(".asp-op-save").onclick = () => {
+      const m = ed.getAttribute("data-m"), bodies = [];
+      for (const inp of ed.querySelectorAll("input[data-opp]")) {
+        const p = inp.getAttribute("data-opp"), v = parse(inp.value);
+        if (v !== null && (isNaN(v) || v < 0 || v > 80 || v !== Math.round(v))) { inp.setCustomValidity("Crews is a whole number from 0 to 80"); inp.reportValidity(); return; }
+        inp.setCustomValidity("");
+        if (v !== opTyped("crews", m, p)) bodies.push({ kind: "crews", month: m, pool: p, value: v });
+      }
+      S.opEdit = null;
+      save(bodies);
+    };
+  }
+
   function foldBind(host) {
     host.querySelectorAll("details.asp-more").forEach(el => el.addEventListener("toggle", () => {
-      if (el.getAttribute("data-fold") === "goals") S.goalsOpen = el.open; else S.moreOpen = el.open;
+      const k = el.getAttribute("data-fold");
+      if (k === "goals") S.goalsOpen = el.open; else if (k === "more") S.moreOpen = el.open; else S.folds[k] = el.open;
     }));
   }
 
   function openChannel(host, fam, scroll) {
     S.open = S.open === fam && !scroll ? null : fam;
     S.moreOpen = true;                  // the channel's proof lives in the folded analysts' part
+    S.folds.mkt = true;                 // which sits inside the marketing detail
     try { S.open ? sessionStorage.setItem(LS, S.open) : sessionStorage.removeItem(LS); } catch (e) { /* none */ }
     paint(host);
     if (S.open) { const el = host.querySelector(".asp-open"); if (el) el.scrollIntoView({ block: scroll ? "start" : "nearest", behavior: "smooth" }); }
   }
 
   function paint(host) {
-    const d = S.data;
-    host.innerHTML = '<div class="asp">' + head() + provisionalHtml(d.cap) + plainHtml(d) + keyNumbersHtml() + projectsHtml()
+    const d = S.data, has = d.ch.length > 0, op = S.op.rows.length > 0;
+    const fold = (k, title, html, open) => '<details class="asp-more asp-op-fold" data-fold="' + k + '"' + (S.folds[k] || open ? " open" : "") + "><summary>" + title + "</summary>" + html + "</details>";
+    /* everything the Ad Spend Plan showed, unchanged, under one fold */
+    const mkt = has ? plainHtml(d) + keyNumbersHtml() + projectsHtml()
       + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
       + "what one more booking costs, the calculator, the crew pools, the Season 2027 check</summary>"
       + navHtml() + answerHtml(d) + movesHtml(d) + sourcesHtml() + seasonHtml() + whatifHtml() + poolsHtml(d) + gridHtml(d) + tableHtml(d.ch) + "</details>"
-      + '<p class="asp-foot">Built ' + esc(String((d.ch[0] || {})["Update Date"] || "").slice(0, 16)) + " UTC with the hourly data run · a recommendation for marketing; nothing here changes an ad account.</p></div>";
+      : '<p class="asp-lead">The Ad Spend Plan\'s numbers aren\'t ready. They are rebuilt with the hourly data run.</p>';
+    host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap)
+      + (op ? standHtml() + planHtml() + stripsHtml() + weekHtml()
+          + fold("pool", "By pool: every month and crew pool", opPoolHtml()) + fold("ads", "Ad money per platform and state", opAdsHtml())
+        : '<div class="asp-warn2">The operating plan\'s numbers arrive with the next hourly update. The marketing detail below is ready.</div>')
+      + fold("mkt", "Marketing detail: the Ad Spend Plan", mkt, !op)
+      + '<p class="asp-foot">Built ' + esc(String((S.op.rows[0] || d.ch[0] || {})["Update Date"] || "").slice(0, 16).replace("T", " ")) + " UTC with the hourly data run · a reporting page and a recommendation for marketing; "
+      + "nothing here changes an ad account, a price or the software.</p></div>";
     const bind = (sel, scroll) => host.querySelectorAll(sel).forEach(tr => {
       const go = () => openChannel(host, tr.getAttribute("data-fam"), scroll);
       tr.onclick = go;
@@ -951,6 +1238,7 @@
     bind("tr.asp-row", false);
     bind("tr.asp-mv", true);
     bindReview(host);
+    bindOp(host);
     foldBind(host);
     if (S.open) {
       const r = d.ch.find(x => x.Family === S.open);
@@ -962,25 +1250,28 @@
   registerPage({
     id: "ad-plan",
     group: "administration",
-    title: "Ad Spend Plan",
+    title: "Operating Plan",
     async render(host) {
       injectStyle();
       try { S.open = sessionStorage.getItem(LS) || null; } catch (e) { S.open = null; }
-      host.innerHTML = RSC.loadingHtml("Ad Spend Plan", "Reading each channel and state…");
+      host.innerHTML = RSC.loadingHtml("Operating Plan", "Reading the plan…");
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
-        const [ch, st, mo, cv, cap, kpi] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi"]
-          .map(k => k === "ap_kpi" ? RS.load(k).catch(() => []) : RS.load(k)));
+        // (the Operating Plan's tables likewise: the page never blocks before they exist)
+        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1 };
+        const [ch, st, mo, cv, cap, kpi, opm, opa, opr] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads"]
+          .map(k => soft[k] ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
+        S.op = opPrep(opm, opa, opr);
         S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
-        await loadReview();
+        await Promise.all([loadReview(), loadInputs()]);
       } catch (e) {
-        RSC.failed(host, { title: "The Ad Spend Plan couldn't load", error: String(e && e.message || e), onRetry: () => this.render(host) });
+        RSC.failed(host, { title: "The Operating Plan couldn't load", error: String(e && e.message || e), onRetry: () => this.render(host) });
         return;
       }
-      if (!S.data.ch.length) {
-        host.innerHTML = head() + RSC.emptyHtml({ title: "The plan's numbers aren't ready", body: "They are rebuilt with the hourly data run." });
+      if (!S.data.ch.length && !S.op.rows.length) {
+        host.innerHTML = opHead() + RSC.emptyHtml({ title: "The plan's numbers aren't ready", body: "They are rebuilt with the hourly data run." });
         return;
       }
       paint(host);
@@ -1125,7 +1416,47 @@
       ".asp-more{margin:12px 0 0;border:1px solid var(--line-2);border-radius:12px;background:var(--panel);padding:10px 14px}",
       ".asp-more>summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--ink)}",
       ".asp-more-big{margin-top:22px;background:var(--panel-2)}",
-      "@media (max-width:1100px){.asp-pools{grid-template-columns:1fr}.asp-scg{grid-template-columns:1fr}.asp-wi{grid-template-columns:1fr}.asp-cols{grid-template-columns:1fr}.asp-keys{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+      ".asp-op-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}",
+      ".asp-op-card{background:var(--panel);border:1px solid var(--line-2);border-left:5px solid var(--line-2);border-radius:14px;padding:12px 16px;min-width:0}",
+      ".asp-op-card h3{margin:0 0 4px;font-size:15px;color:var(--ink)}",
+      ".asp-op-card.asp-op-bad{border-left-color:var(--neg)}",
+      ".asp-op-card.asp-op-warn{border-left-color:var(--warn)}",
+      ".asp-op-card.asp-op-ok{border-left-color:var(--pos)}",
+      ".asp-op-big{font-size:19px;font-weight:800;color:var(--ink);margin:2px 0 4px}",
+      ".asp-op-line{font-size:14px;color:var(--ink);line-height:1.5;margin-bottom:4px}",
+      ".asp-op-short{color:var(--neg);font-weight:800}",
+      ".asp-op-fine{color:var(--pos);font-weight:800}",
+      ".asp-op-next{margin:10px 0 0;color:var(--muted);font-size:13.5px;line-height:1.55}",
+      ".asp-op-next b{color:var(--ink)}",
+      ".asp-op-t tbody th,.asp-op-pm tbody th{background:none;border-bottom:1px solid var(--line-2);text-transform:none;letter-spacing:0;font-size:14px;font-weight:700;white-space:nowrap}",
+      ".asp-op-t td.asp-op-cur,.asp-op-ads td.asp-op-cur{background:color-mix(in srgb,var(--brand) 8%,var(--panel))}",
+      ".asp-op-cb{font:inherit;font-variant-numeric:tabular-nums;min-width:46px;padding:4px 8px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer;text-align:right}",
+      ".asp-op-cb:hover:not(:disabled),.asp-op-cb.on{border-color:var(--brand)}",
+      ".asp-op-cb:focus-visible,.asp-op-in:focus-visible{outline:2px solid var(--brand);outline-offset:1px}",
+      ".asp-op-cb:disabled{cursor:default;background:var(--panel-2)}",
+      ".asp-op-in{width:58px;font:inherit;font-variant-numeric:tabular-nums;padding:4px 6px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel);color:var(--ink);text-align:right}",
+      ".asp-op-in::placeholder{color:var(--ink);opacity:.85}",
+      ".asp-op-in:disabled{background:var(--panel-2)}",
+      ".asp-op-typed{font-weight:800}",
+      ".asp-op-wait{color:var(--warn);margin-left:3px;cursor:help}",
+      ".asp-op-ed{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border-top:1px solid var(--line-2);background:var(--panel-2);font-size:14px;color:var(--ink)}",
+      ".asp-op-ed label{display:flex;align-items:center;gap:6px;color:var(--muted)}",
+      ".asp-op-note{margin-top:8px}",
+      ".asp-op-strips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}",
+      ".asp-op-strip{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;min-width:0}",
+      ".asp-op-strip h3{margin:0 0 6px;font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}",
+      ".asp-op-sv{font-size:16px;font-weight:800;color:var(--ink);line-height:1.35;margin-bottom:4px}",
+      ".asp-op-week{display:grid;gap:12px;background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:12px 16px}",
+      ".asp-op-wl{font-size:14.5px;color:var(--ink);line-height:1.55;padding:2px 0}",
+      ".asp-op-tag{display:inline-block;min-width:50px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}",
+      ".asp-op-l-act .asp-op-tag{color:var(--neg)}",
+      ".asp-op-l-watch .asp-op-tag{color:var(--warn)}",
+      ".asp-op-l-ok .asp-op-tag{color:var(--pos)}",
+      ".asp-op-pm tr.asp-op-all td{font-weight:800;background:var(--panel-2)}",
+      ".asp-op-test{color:var(--blue);font-weight:700}",
+      ".asp-op-why{color:var(--muted);font-size:12.5px;min-width:240px}",
+      ".asp-op-fold>.asp-lead{margin-top:10px}",
+      "@media (max-width:1100px){.asp-op-cards{grid-template-columns:1fr}.asp-op-strips{grid-template-columns:repeat(2,minmax(0,1fr))}.asp-pools{grid-template-columns:1fr}.asp-scg{grid-template-columns:1fr}.asp-wi{grid-template-columns:1fr}.asp-cols{grid-template-columns:1fr}.asp-keys{grid-template-columns:repeat(2,minmax(0,1fr))}}",
       "@media (max-width:900px){.asp-grid,.asp-grid3{grid-template-columns:1fr}}",
     ].join("\n");
     document.head.appendChild(st);
