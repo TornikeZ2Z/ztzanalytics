@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="4fcfe12457a437fdfcf220692ade845a44a501a7">
+<meta name="ztz-ref" content="be09f1c5c49a5991fd0f78820338f5b5e513aa98">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -260,7 +260,6 @@ const GROUP_OVERRIDE = {
   "things-to-do": "admin", "data-migration": "admin", "bugs-requests": "admin",
   // 2026-11-19 (ZTZ-133): the Ads Budget Planner is admins-only until he grants it, so it lives in Administration
   "budget-planner": "admin",
-  "ad-plan": "admin",           // ZTZ-202: Operating Plan (was Ad Spend Plan), admins only (beside the Ads Budget Planner)
   "transcripts": "admin",       // ZTZ-201: Call Transcripts, admins only (customers' words)
   // 2026-11-30 (his ask): MIGRATED TO SOFTWARE, owner-only. The Software chat confirmed ziptozip.app now does these
   // pages' job (checked against the app's main, 29 Nov): Money Flow (/admin/money-flow, history imported 27 Nov), Day
@@ -307,6 +306,10 @@ const GROUP_OVERRIDE = {
   "referral-candidates": "marketing-automations",
   "quick-responses": "retired", // 1 Dec 2026: the Reddit finder is paused (ZTZ-136); never opened by others
   // Company Overview
+  // Operating Plan (ZTZ-202; was the Ad Spend Plan in Administration). 2 Dec 2026, his words: "call it operating plan
+  // and move it to main folder on top company overview". Access follows the group: everyone who holds Company
+  // Overview opens it and may type the crews and jobs-a-crew (logged), as on the Bonus System.
+  "ad-plan": "company",
   "monthly-report": "company", "seasonal-report": "company", "analysis-by-category": "company",
   // Branch Owner Reports (was the CT Branch Report, ZTZ-44; moved here 2026-11-29, his words: "Move it to company
   // overview, and call it Branch Owner Reports and have default preselected filter for CT"): one branch's month by
@@ -367,7 +370,7 @@ function inOwnerGroupsOnly(id) {
 }
 /* explicit per-container item order (numbers are scoped within each group's display list) */
 const NAV_ORDER = {
-  "monthly-report": 1, "seasonal-report": 1.5, "analysis-by-category": 2, "things-to-do": 0.6, "bugs-requests": 0.5, "budget-planner": 0.4, "ad-plan": 0.42, "transcripts": 0.45, "watchers": 0.4,
+  "monthly-report": 1, "seasonal-report": 1.5, "analysis-by-category": 2, "things-to-do": 0.6, "bugs-requests": 0.5, "budget-planner": 0.4, "ad-plan": 0.3, "transcripts": 0.45, "watchers": 0.4,
   "sales-command": 0.5, "sales-roster": 0.55, "sales-of-the-month": 0.6, "support-of-the-month": 0.65, "conversations": 0.7, "sales-comms": 0.8, "sales-trackers": 0.9, "estimate-accuracy": 0.95, "sales-funnel": 1, "sales-perf": 2, "demand-analysis": 5,
   "mkt-roi": 1, "mkt-sources": 2, "mkt-phone": 3,
   "money-flow": 1, "day-closing": 1.5, "foreman-closings": 2, "ld-planning": 3, "packing-control": 4, "job-control": 4, "packing-sales": 4.5, "foreman-assessment": 6, "crew-salaries": 6.5, "fuel-control": 7, "foreman-late": 7.5, "log-foreman": 8, "log-packing": 9,
@@ -652,7 +655,7 @@ const idOwner = id => (id && MERGED_BY_TAB[id]) ? MERGED_BY_TAB[id].id : id;
    Migration and Bugs & Requests moved there from Tech Team on 2026-11-18, so every page here sits in
    Administration and access follows the group (check_acl_mirror.py fails otherwise; it reads this set). */
 const ADMIN_ONLY = new Set(["admin-users", "general-settings", "refresh-log", "data-quality",
-  "general-tables", "admin-activity", "data-migration", "things-to-do", "transcripts", "ad-plan", "bugs-requests", "budget-planner"]);
+  "general-tables", "admin-activity", "data-migration", "things-to-do", "transcripts", "bugs-requests", "budget-planner"]);
 /* NAMED_ONLY (pages opened by name, outside every grant) is GONE, 2026-11-18. Its only member was the
    Bonus System, now an ordinary Financial page. Tornike: "all the access should be by group - if its
    under sales - everyone who has acces to sales should see it". check_acl_mirror.py fails if it returns. */
@@ -2308,7 +2311,7 @@ const ACL_DEPTS = [
   // plus the capability ids that exist today (hr-responses, explorer). `work` and
   // `things-to-do` used to sit in all nine lists, so every user got the Tech Team group.
   // check_acl_mirror.py fails when a list differs from the group OR from DEPT_REPORTS.
-  { id: "company",   label: "Company Overview", icon: "spark",     reports: ["monthly-report", "ct-report", "seasonal-report", "area-plan", "area-review", "analysis-by-category"] },
+  { id: "company",   label: "Company Overview", icon: "spark",     reports: ["ad-plan", "monthly-report", "ct-report", "seasonal-report", "area-plan", "area-review", "analysis-by-category"] },
   { id: "sales",     label: "Sales",            icon: "funnel",    reports: ["sales-command", "sales-roster", "sales-of-the-month", "support-of-the-month", "demand-analysis", "conversations", "sales-trackers", "estimate-accuracy"] },
   { id: "marketing", label: "Marketing",        icon: "megaphone", reports: ["marketing-overview", "target-map", "partnership-strategy", "source-report", "marketing-roi", "source-trace", "jobs-by-area", "relocation-trends", "organic-search"] },
   // granted on its own, and ALSO by holding Marketing (DEPT_IMPLIES)
@@ -2597,7 +2600,7 @@ registerPage({
 <script src="pages/things-to-do.js?v=5"></script>
 <script src="pages/bugs-requests.js?v=2"></script>
 <script src="pages/budget-planner.js?v=2"></script>
-<script src="pages/ad-plan.js?v=10"></script>
+<script src="pages/ad-plan.js?v=11"></script>
 <script src="pages/transcripts.js?v=4"></script>
 <script src="pages/watchers.js?v=4"></script>
 <script src="pages/conversations.js?v=15"></script>

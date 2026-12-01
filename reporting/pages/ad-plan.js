@@ -14,7 +14,7 @@
    The numbers are built hourly by src/ad_plan.py: per channel and state, what the next booking costs (the booking-rate
    falloff measured, the lead response from the planner discounted by its backtest), what a booking earns and bills,
    the crew pools against the floor, and the plan. This page only shows them. Admins only, beside the Ads Budget
-   Planner in Administration. CSS prefix asp- (ap- belongs to Area Plan). */
+   Planner in Administration; since 2 Dec 2026 the Operating Plan, at the top of Company Overview. CSS prefix asp- (ap- belongs to Area Plan). */
 (function () {
   const LS = "adplan.open";
   const esc = s => RSC.esc(s == null ? "" : String(s));
@@ -1013,7 +1013,7 @@
   }
 
   function opHead() {
-    return RSC.pageHeadHtml({ title: "Operating plan", key: "ad-plan", chip: "Dec 2026 → Sep 2027 · updated hourly",
+    return RSC.pageHeadHtml({ title: "Operating Plan", key: "ad-plan", chip: "Dec 2026 → Sep 2027 · updated hourly",
       sub: "Month by month: the crews we plan, the jobs they need, what bookings, salespeople and ad money bring, and where this month is heading.",
       howTitle: "How it's worked out", how: OP_HOW + HOW });
   }
