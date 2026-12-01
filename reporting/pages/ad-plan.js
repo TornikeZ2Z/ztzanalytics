@@ -183,6 +183,10 @@
       s += " <b>Ads alone won't fill the crews:</b> even with the plan, the crew pools are about <b>" + n1(num(c["Short Jobs"]))
         + " jobs a month</b> short of " + n1(num(c.Floor)) + " days a week. Raising every channel (by up to half) until a booking costs its profit plus the crew's pay would add only about "
         + n1(num(c["Fill Jobs"])) + (num(c["Fill Spend"]) > 0 ? " for " + signedK(num(c["Fill Spend"])) + " a month" : "") + ". The rest has to come from converting more of the leads we already get.";
+      /* the same gap in booking-rate points: on the leads the sales desk already works, one point is about leads / 100 jobs */
+      const rest = num(c["Short Jobs"]) - (num(c["Fill Jobs"]) || 0), dl = num(c["Desk Leads"]);
+      if (rest > 0.5 && dl > 0) s += " That is about <b>+" + (Math.round(1000 * rest / dl) / 10) + " points of booking rate</b> on the ~"
+        + n1(dl) + " leads a month the sales desk works (each point is about " + n1(dl / 100) + " jobs).";
     }
     const cuts = d.cells.filter(r => r.Decision === "Cut" && r.Why === "profit").length;
     if (cuts) s += " <span class=\"asp-caveat\">The cuts lean on one measured fact: past spend changes moved bookings only about a third as far as fitted curves said (k ≈ "
