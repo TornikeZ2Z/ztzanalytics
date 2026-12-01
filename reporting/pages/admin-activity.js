@@ -383,9 +383,12 @@ const UA = (() => {
     none:     { say: "Not used", cls: "bad", ord: 0 },
     light:    { say: "Light", cls: "warn", ord: 1 },
     used:     { say: "Used", cls: "ok", ord: 2 },
-    retired:  { say: "Retired", cls: "mute", ord: 3 },
-    software: { say: "In the software", cls: "info", ord: 4 },
+    fresh:    { say: "New", cls: "info", ord: 3 },
+    admin:    { say: "Admin tool", cls: "mute", ord: 4 },
+    retired:  { say: "Retired", cls: "mute", ord: 5 },
+    software: { say: "In the software", cls: "info", ord: 6 },
   };
+  const NEW_DAYS = 21;     // first opened by anyone this recently: too young to judge
   function pageRows() {
     const use = {};
     ((pdata && pdata.pages) || []).forEach(u => { use[u.page] = u; });
@@ -393,15 +396,23 @@ const UA = (() => {
     const since = pdata && pdata.since ? asDate(pdata.since) : null;
     const dayN = days === "all" ? (since ? Math.max(1, (Date.now() - since.getTime()) / 864e5) : 90) : Number(days);
     const weeks = dayN / 7;
+    const first = (pdata && pdata.first_seen) || {};
     return PAGES.filter(p => !RETIRED.has(p.id) && !TAB_HOSTED.has(p.id)).map(p => {
       const u = use[p.id] || {};
-      const grp = groupOf(p);
+      // a hub view with no group of its own (Truck Control) sits where its hub does
+      const hub = MERGED_BY_TAB[p.id];
+      const grp = groupOf(p) || (hub && hub.group);
       const opens = u.opens || 0;
+      const born = first[p.id] ? asDate(first[p.id]) : null;
+      const young = !born || (Date.now() - born.getTime()) / 864e5 < NEW_DAYS;
+      // admin tools are judged by nobody: only admins can open them. A page younger than three weeks isn't judged yet.
       const st = grp === "migrated" ? "software" : grp === "retired" ? "retired"
+        : ADMIN_ONLY.has(p.id) ? "admin" : opens < weeks && young ? "fresh"
         : opens === 0 ? "none" : opens < weeks ? "light" : "used";
+      const gname = ((GROUPS.find(g => g.key === grp) || {}).title) || grp || "";
       return { id: p.id, title: titleOf(p.id) || p.title || p.id,
-        group: ((GROUPS.find(g => g.key === grp) || {}).title) || grp,
-        adminOnly: ADMIN_ONLY.has(p.id), st, opens, people: u.people || 0, active: u.active || 0,
+        group: gname + (hub ? " · " + hub.title : ""),
+        adminOnly: ADMIN_ONLY.has(p.id) && st !== "admin", st, opens, people: u.people || 0, active: u.active || 0,
         last: u.last_at || null, mine: u.owner_opens || 0 };
     }).sort((a, b) => STATUS[a.st].ord - STATUS[b.st].ord
       || (a.st === "used" ? b.opens - a.opens : a.opens - b.opens) || a.title.localeCompare(b.title));
@@ -411,8 +422,8 @@ const UA = (() => {
     const rows = pageRows();
     const n = k => rows.filter(r => r.st === k).length;
     RSC.kpis(host.querySelector("#uaKpis"), [
-      { label: "Pages in the menu", value: RS.fmtN(n("none") + n("light") + n("used")),
-        sub: "for the people who hold them" },
+      { label: "Pages in the menu", value: RS.fmtN(n("none") + n("light") + n("used") + n("fresh")),
+        sub: n("fresh") + " new, " + n("admin") + " admin tools apart" },
       { label: "Used", value: RS.fmtN(n("used")), sub: "weekly or more, by others", tone: "pos" },
       { label: "Light", value: RS.fmtN(n("light")), sub: "less than once a week" },
       { label: "Not used", value: RS.fmtN(n("none")), sub: "nobody but you opened it", tone: n("none") ? "neg" : undefined },
@@ -424,8 +435,8 @@ const UA = (() => {
       body.innerHTML = `<div class="panel ua-empty">The activity table isn't there yet; it fills from the next refresh.</div>`;
       return;
     }
-    const FILTERS = [["all", "All"], ["none", "Not used"], ["light", "Light"], ["used", "Used"],
-                     ["retired", "Retired"], ["software", "In the software"]];
+    const FILTERS = [["all", "All"], ["none", "Not used"], ["light", "Light"], ["used", "Used"], ["fresh", "New"],
+                     ["admin", "Admin tools"], ["retired", "Retired"], ["software", "In the software"]];
     const shown = pfilter === "all" ? rows : rows.filter(r => r.st === pfilter);
     body.innerHTML = `<div class="rs-bar ua-pgbar"><div class="rs-seg" id="uaPf">${FILTERS.map(([v, l]) =>
         `<button data-v="${v}"${v === pfilter ? ' class="on"' : ""}>${l} <span class="ua-pgn">${v === "all" ? rows.length : n(v)}</span></button>`).join("")}</div></div>
@@ -510,7 +521,9 @@ registerPage({
           + "<i>and</i> being used. Judge by engaged; open is only there for the comparison.</p>"
           + "<h3>Pages</h3><p><b>Opened by others</b> counts the sessions a page was opened in by everyone "
           + "except Tornike, whose own opens are in <b>By you</b>. <b>Light</b> means opened by others less "
-          + "than once a week on average in the window; <b>Not used</b> means not at all. Retired pages sit in the "
+          + "than once a week on average in the window; <b>Not used</b> means not at all. <b>New</b> pages, first "
+          + "opened under three weeks ago, and <b>admin tools</b>, which only admins can open, aren't judged. "
+          + "Retired pages sit in the "
           + "owner-only sidebar group Retired (not used), and pages the software took over in Migrated to "
           + "Software; one line in the shell brings either back. Recording began on 5 Sep 2026.</p>"
           + "<h3>What is stored</h3><p>Reports and time only: no filters, searches or records anyone "
