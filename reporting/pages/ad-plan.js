@@ -1,94 +1,128 @@
-/* AD SPEND PLAN (ZTZ-202, 1 Dec 2026) — what to spend on each ad channel this winter, and the proof behind each number.
+/* AD SPEND PLAN (ZTZ-202) — where to raise the ad budget, where to cut it, and which areas to focus on this winter.
 
-   His words: "with the todays staff how it should be re-arranged, where should we rise quantities", then "i need this
-   thing to be more scientifical ... on our reporting portal ... click the provider and have more proof on why its
-   like this". A RECOMMENDATION for marketing: nothing here changes an ad account (his rule: "we dont touch the
-   marketings actions - we just let them know our reccomendations").
+   His words (1 Dec 2026): "with the todays staff how it should be re-arranged, where should we rise quantities"; then,
+   on version 1: "kinda good looking but stupid ... we may rise a budget just to have jobs for the crews so we can hold
+   them, what is the booking rate so if we raise it will go down, what is the ROI / ROA ... just tell where to increase
+   budget ... which areal to focus on". His picks: a crew floor of 3 days a week, states grouped by crew pool, the moves
+   first. A RECOMMENDATION for marketing: nothing here changes an ad account (his rule: "we dont touch the marketings
+   actions - we just let them know our reccomendations").
 
-   The numbers are built hourly by src/ad_plan.py (after the Ads Budget Planner's marts): four pieces of evidence per
-   channel, a decision rule, a +-30% step, state splits; reviewed independently ("sound with fixes", all applied).
-   This page only shows them: the table, then one channel's evidence when its row is clicked. Admins only, next to
-   the Ads Budget Planner in Administration. CSS prefix asp- (ap- belongs to Area Plan). */
+   The numbers are built hourly by src/ad_plan.py: per channel and state, what the next booking costs (the booking-rate
+   falloff measured, the lead response from the planner discounted by its backtest), what a booking earns and bills,
+   the crew pools against the floor, and the plan. This page only shows them. Admins only, beside the Ads Budget
+   Planner in Administration. CSS prefix asp- (ap- belongs to Area Plan). */
 (function () {
   const LS = "adplan.open";
   const esc = s => RSC.esc(s == null ? "" : String(s));
   const num = v => (v == null || v === "" ? null : Number(v));
   const money = v => v == null || !isFinite(v) ? "—" : "$" + Math.round(v).toLocaleString("en-US");
-  const moneyK = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 10000 ? "$" + (v / 1000).toFixed(1) + "k" : money(v);
+  const moneyK = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 1000 ? "$" + (v / 1000).toFixed(1) + "k" : money(v);
   const signed = v => v == null || !isFinite(v) ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v));
+  const signedK = v => v == null || !isFinite(v) ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + moneyK(Math.abs(v));
   const n1 = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 100 ? Math.round(v).toLocaleString("en-US") : (Math.round(v * 10) / 10).toString();
+  const sn1 = v => v == null || !isFinite(v) ? "—" : Math.abs(v) < 0.05 ? "0" : (v > 0 ? "+" : "−") + n1(Math.abs(v));
+  /* the next booking: unknown for Google (mixed with organic), none to price where no booking came */
+  const nextCost = r => r.Family === "Google" ? '<span class="asp-faint">unknown</span>' : !(num(r.Bookings) > 0) && r.State ? '<span class="asp-faint">no bookings</span>' : money(num(r["MC Mid"]));
   const f2 = v => v == null || !isFinite(v) ? "—" : Number(v).toFixed(2);
   const pct = v => v == null || !isFinite(v) ? "—" : Math.round(100 * v) + "%";
+  const pct1 = v => v == null || !isFinite(v) ? "—" : (Math.round(1000 * v) / 10) + "%";
+  const x1 = v => v == null || !isFinite(v) ? "—" : (Math.round(10 * v) / 10).toFixed(1) + "×";
   const monthName = m => { if (!m) return ""; const [y, mo] = String(m).split("-"); return new Date(Date.UTC(+y, +mo - 1, 15)).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }); };
   const span = (a, b) => monthName(a) + (b && b !== a ? "–" + monthName(b) : "");
+  const sureText = p => p == null ? "—" : (p > 0.9 ? "over 90%" : pct(p));
 
-  const CH_COLS = ["Company", "Family", "Kind", "Base From", "Base To", "Spend Basis", "Spend Now", "Bookings Base", "Bookings Now",
-    "Leads Now", "Value Per Booking", "Billed Per Booking", "CPB", "CPB Lo", "CPB Hi", "B", "B SD", "K", "K SD", "E Model",
+  const CH_COLS = ["Company", "Family", "Kind", "Base From", "Base To", "Spend Basis", "Spend Now", "Spend Avg", "Bookings Base",
+    "Bookings Now", "Leads Now", "Value Per Booking", "Billed Per Booking", "Keep Per Booking", "CPB", "CPB Lo", "CPB Hi", "B", "B SD", "K", "K SD",
+    "E Lead", "E Lead SD", "E Lead Used", "G", "G SD", "G Raw", "G Raw SE", "G Pool", "G Pool SE", "G Cells", "E Model",
     "E Model SD", "E", "E SD", "E Star", "Did Weight", "Prior Weight", "E Basis", "Season Factor", "Bookings Winter", "MC Lo",
-    "MC Mid", "MC Hi", "P Worth", "Best Multiple", "T2 From", "T2 To", "T2 Spend Now", "T2 Spend LY", "T2 Book Now",
-    "T2 Book LY", "T2 Unpaid Now", "T2 Unpaid LY", "T2 Steady Now", "T2 Steady LY", "T2 R Unpaid", "T2 R Steady", "T2 E",
-    "T2 SE", "T2 Phi", "T2 Status", "T2 Note", "J From", "J To", "J Spend Now", "J Spend LY", "J Book Now", "J Book LY", "J E",
-    "J SE", "J Status", "J Note", "Test States", "Test MDE", "Test Leads", "Decision", "Reason", "Plan Spend", "Plan Multiple",
-    "Delta Lo", "Delta Mid", "Delta Hi", "Delta Mid B", "Update Date"];
+    "MC Mid", "MC Hi", "P Worth", "Best Multiple", "Rate", "Rate Plan", "ROAS", "POAS", "T2 From", "T2 To", "T2 Spend Now",
+    "T2 Spend LY", "T2 Book Now", "T2 Book LY", "T2 Unpaid Now", "T2 Unpaid LY", "T2 Steady Now", "T2 Steady LY", "T2 R Unpaid",
+    "T2 R Steady", "T2 E", "T2 SE", "T2 Phi", "T2 Status", "T2 Note", "J From", "J To", "J Spend Now", "J Spend LY", "J Book Now",
+    "J Book LY", "J E", "J SE", "J Status", "J Note", "Test States", "Test MDE", "Test Leads", "Test Control", "Decision", "Reason", "Plan Spend",
+    "Plan Multiple", "Delta Lo", "Delta Mid", "Delta Hi", "Delta Jobs", "Profit Change", "Floor Cost", "Update Date"];
   const DS = {
     ap_channel: { table: "mart_adplan_channel", cols: CH_COLS },
-    ap_state: { table: "mart_adplan_state", cols: ["Company", "Family", "State", "From", "To", "Spend", "Spend Basis", "Bookings",
-      "Leads Month", "CPB", "CPB Lo", "CPB Hi", "Plan Spend", "Decision"] },
+    ap_state: { table: "mart_adplan_state", cols: ["Company", "Family", "State", "Pool", "From", "To", "Spend", "Spend Now",
+      "Spend Basis", "Bookings", "Bookings Month", "Leads Month", "Rate", "Rate Plan", "CPL", "CPB", "CPB Lo", "CPB Hi",
+      "Value Per Booking", "Billed Per Booking", "Keep Per Booking", "ROAS", "POAS", "MC Lo", "MC Mid", "MC Hi", "P Profit", "P Keep", "Sure", "Plan Spend", "Plan Multiple",
+      "Decision", "Why", "Reason", "Delta Lo", "Delta Mid", "Delta Hi", "Delta Jobs", "Profit Change", "Floor Cost"] },
     ap_month: { table: "mart_adplan_month", cols: ["Company", "Family", "Month", "Spend", "Leads", "Bookings", "Bookings Raw", "Control Bookings"] },
     ap_curve: { table: "mart_adplan_curve", cols: ["Company", "Family", "Multiple", "Spend", "Book Lo", "Book Mid", "Book Hi", "Next Cost"] },
-    ap_cap: { table: "mart_adplan_capacity", cols: ["Company", "From", "To", "Jobs", "Jobs LY", "Foremen", "Foremen LY", "Crew Days",
-      "Crew Days LY", "Crew Days Possible", "Desk Month", "Desk Reps", "Desk Leads", "Desk Room", "Control Now", "Control LY",
-      "Control From", "Control To", "K", "K SD", "Closings Last", "Plan Months", "Update Date"] },
+    ap_cap: { table: "mart_adplan_capacity", cols: ["Company", "Pool", "From", "To", "Jobs", "Jobs LY", "Foremen", "Foremen LY",
+      "Crew Days", "Crew Days LY", "Crew Days Possible", "Desk Month", "Desk Reps", "Desk Leads", "Desk Room", "Control Now",
+      "Control LY", "Control From", "Control To", "K", "K SD", "Closings Last", "Plan Months", "Floor", "Winter Ratio",
+      "Pool Foremen", "Per Week", "Winter Per Week", "Plan Per Week", "Gap Jobs", "Short Jobs", "Plan Jobs", "Fill Jobs",
+      "Fill Spend", "Occasional", "Crew Pay", "Spend Now", "Plan Spend", "Delta Mid", "Profit Change", "Floor Cost", "ROAS", "POAS", "G Pool", "G Pool SE",
+      "G Cells", "Update Date"] },
   };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
   const DEC = {
     Raise: { cls: "ok", say: "Raise" }, Cut: { cls: "warn", say: "Cut" }, Stop: { cls: "bad", say: "Stop" },
-    Test: { cls: "info", say: "Test first" }, Hold: { cls: "mute", say: "Hold" }, Off: { cls: "mute", say: "Off" },
-    Control: { cls: "mute", say: "Control" },
+    Test: { cls: "info", say: "Test raise" }, Hold: { cls: "mute", say: "Hold" }, Off: { cls: "mute", say: "Off" },
+    Shift: { cls: "info", say: "Shift" },
   };
+  const WHY = { profit: "on profit", crews: "for the crews", "profit+crews": "profit + crews" };
+  const POOLS = ["NJ + NY", "PA + DE + MD", "CT + MA + RI"];
+  const POOL_STATES = { "NJ + NY": ["NJ", "NY"], "PA + DE + MD": ["PA", "DE", "MD", "VA"], "CT + MA + RI": ["CT", "MA"] };
   const YEAR = { ok: "read", confounded: "can't be read", none: "no comparison" };
   const S = { data: null, open: null, charts: [] };
 
-  const HOW = "<p><b>The question for each channel:</b> is the next dollar worth it? A booking is worth <b>V</b> = jobs per booking × "
-    + "the winter profit per job, the closing sheet's “Profit per Job” (the bill less that job's own crew, truck and material "
-    + "costs, no overhead): what one more job adds while crews have free days.</p>"
-    + "<p><b>A · Average cost.</b> What a booking cost over the channel's window, with its 90% interval (bookings counted as a Poisson "
-    + "count). If even the optimistic end is above V, the channel loses money on average: no model is needed.</p>"
-    + "<p><b>B · The response model</b> (the Ads Budget Planner's). Bookings grow as spend<sup>e</sup>. e = b × k: b is the channel's "
-    + "own year-on-year estimate blended with a typical value for its kind; k (about 0.35 ± 0.18) is how far bookings actually followed "
-    + "past forecasts. Both are drawn 4,000 times. The next booking pays for itself only if e is above the <b>break-even response "
-    + "e*</b> = spend ÷ (V × bookings).</p>"
-    + "<p><b>C · This year against last year</b> (difference-in-differences). The response implied by the change in spend and bookings, "
-    + "after what two controls say would have happened anyway: the unpaid sources (recommendations, returning customers, the website) "
-    + "and the paid channels whose spend held steady. When the two controls disagree, or the implied response is implausible, the year "
-    + "<b>can't be read</b> and is not used. Otherwise B and C are combined by their precision.</p>"
-    + "<p><b>D · Google as one.</b> Google Ads and Google Local swap leads, and the free listing sits inside Google Local, so they are "
-    + "also read together.</p>"
-    + "<p><b>The rule.</b> <b>Off</b>: no spend lately, or postcards in winter (decided per mailing). <b>Stop</b>: no bookings where a channel "
-    + "paying its way would have brought several, or a booking costs over twice V even at the optimistic end. Google and Google Local "
-    + "(ads mixed with organic): <b>Test first</b>, a full pause in the dearest states for 8 weeks against the rest, only where it can "
-    + "detect a 35% change in leads. Pay per lead: judged on the average cost against V. Everything else: <b>Cut</b> if it loses money on "
-    + "average; otherwise <b>Raise</b> when the next booking pays in 85%+ of draws, <b>Cut</b> when in 15% or fewer, <b>Hold</b> between. "
-    + "Each change is one step of at most ±30%, then the plan is read again after 4 weeks.</p>"
-    + "<p><b>Limits.</b> e is the weakest number: our month-to-month spend rarely moved on its own, so the model leans on typical values "
-    + "(the share is shown per channel), and “sure” means “under the model's assumptions”. State spend is exact for Google Ads, "
-    + "Yelp, Thumbtack and postcards and split by leads for the rest. An independent review checked the method on 1 December.</p>"
+  const HOW = "<p><b>The question, per channel and state:</b> does the next dollar bring a booking worth more than it costs? "
+    + "A booking <b>earns</b> its jobs' winter profit (the closing sheet's “Profit per Job”: the bill less that job's own crew, truck and "
+    + "material costs, no overhead) and <b>bills</b> its jobs' winter bill. The software's jobs (from 23 November) have no profit yet, so "
+    + "they count at their channel and state's margin.</p>"
+    + "<p><b>The next booking costs more than the average one</b>, for two reasons. Extra spend buys extra leads at a higher price "
+    + "(the <b>lead response</b>), and the extra leads book at a lower rate (the <b>booking-rate falloff g</b>). The next booking costs "
+    + "the average cost ÷ e, with e = lead response × g. <b>g is measured</b> on 24 months of channel × state × month counts (how bookings "
+    + "followed leads within one channel and state, with the season and the company-wide level taken out). g = 0.8 means +10% leads "
+    + "bring +8% bookings, so the booking rate falls about 2%. It reads leads that came for any reason, so it stands in for how ad-bought "
+    + "leads book. The <b>lead response</b> is the Ads Budget Planner's. For click channels (and flat-billed Angi) it is multiplied by "
+    + "k (about 0.35): past spend changes moved bookings only about a third as far as fitted curves said. For pay-per-lead channels "
+    + "that view and “each lead bought at its price” disagree, so k is drawn between the two. Everything is drawn 4,000 times, so each "
+    + "step says how sure it is, <i>under these assumptions</i>.</p>"
+    + "<p><b>Billed per $1</b> (ROAS) and <b>profit per $1</b> are the last three months' bookings × what a booking bills or earns, "
+    + "÷ the spend. They describe the <i>average</i> dollar: a channel can return 3× on average and still lose money on the <i>next</i> dollar.</p>"
+    + "<p><b>The crew floor (3 days a week per foreman).</b> Each foreman with 4+ days in the last four weeks belongs to the pool where "
+    + "most of his jobs were (fewer days: occasional, outside the floor). This winter's crew-days = the last four weeks × the usual "
+    + "Dec–Mar level against November (crew-days follow the jobs). While a pool is below the floor, a booking in its states is worth "
+    + "buying up to its <b>profit plus the crew's pay</b> on it (about $580 a job): beyond that, paying the crew directly would be "
+    + "cheaper (truck, fuel and materials aren't saved by idling). Above the floor, a booking is worth its profit.</p>"
+    + "<p><b>States</b> take their share of the channel's spend and bookings from the state data's last three months, at the channel's "
+    + "current level (so Google Local's states are priced at its new campaign since 16 October). A state's bookings are pulled toward what "
+    + "it would bring at the channel's average cost, so a state with 0 or 1 booking isn't judged on noise.</p>"
+    + "<p><b>The rule.</b> <b>Stop</b>: no bookings where a paying channel would have brought several, or the cost is over twice what a "
+    + "booking earns even at the optimistic end. <b>Raise</b> when the next booking earns more than it costs in 85%+ of draws, <b>Cut</b> "
+    + "when in 15% or fewer, <b>Hold</b> between. Then, for each pool below the floor, a cut is held when its jobs may still be worth "
+    + "their profit plus the crew's pay (or its response is mostly assumed), and the cheapest next bookings are raised until the floor "
+    + "is met. <b>Google</b> Ads are mixed with organic Google search, "
+    + "so history can't price its next booking. Where a Google booking pays even if half of them would have come anyway, and crews need "
+    + "jobs, the step is a <b>test raise</b>, read on Google's own paid conversions (no organic) against the Google states left alone, "
+    + "with the rise the test can see. Every step is at most ±30%, then the plan is read again after "
+    + "4 weeks. Postcards are decided per mailing (none before April), so they are left out of the winter plan.</p>"
     + "<p>A recommendation for marketing: nothing on this page changes an ad account.</p>";
 
   function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim() || "#888"; }
 
   function prep(d) {
-    const conv = r => { const o = {}; for (const k in r) o[k] = (typeof r[k] === "string" && !/Family|State|From|To|Month|Note|Reason|Basis|Kind|Decision|Status|States|Company/.test(k) && /^-?\d+(\.\d+)?$/.test(r[k])) ? Number(r[k]) : r[k]; return o; };
+    const keep = /Family|State|Pool|From|To|Month|Note|Reason|Basis|Kind|Decision|Status|States|Company|Why/;
+    const conv = r => { const o = {}; for (const k in r) o[k] = (typeof r[k] === "string" && !keep.test(k) && /^-?\d+(\.\d+)?$/.test(r[k])) ? Number(r[k]) : r[k]; return o; };
     const ch = (d.ch || []).map(conv);
-    ch.sort((a, b) => (num(b["Spend Now"]) || 0) - (num(a["Spend Now"]) || 0));
-    const by = (rows, key) => { const m = {}; (rows || []).forEach(r => (m[r[key]] = m[r[key]] || []).push(conv(r))); return m; };
-    return { ch, st: by(d.st, "Family"), mo: by(d.mo, "Family"), cv: by(d.cv, "Family"), cap: (d.cap || [])[0] || null };
+    ch.sort((a, b) => (num(b["Spend Now"]) || num(b["Spend Avg"]) || 0) - (num(a["Spend Now"]) || num(a["Spend Avg"]) || 0));
+    const cells = (d.st || []).map(conv);
+    const by = (rows, key) => { const m = {}; (rows || []).forEach(r => (m[r[key]] = m[r[key]] || []).push(r)); return m; };
+    const cap = (d.cap || []).map(conv);
+    return { ch, cells, st: by(cells, "Family"), mo: by((d.mo || []).map(conv), "Family"), cv: by((d.cv || []).map(conv), "Family"),
+      cap: cap.find(r => r.Pool === "All" || r.Pool == null) || cap[0] || null, pools: cap.filter(r => r.Pool && r.Pool !== "All") };
   }
 
   function pill(dec) { const x = DEC[dec] || DEC.Hold; return '<span class="rs-pill ' + x.cls + '">' + esc(x.say) + "</span>"; }
+  function whyTag(w, dec) {
+    if (dec === "Test") return '<span class="asp-why asp-why-test">test</span>';
+    return w && WHY[w] ? '<span class="asp-why asp-why-' + (w === "crews" ? "crew" : "profit") + '">' + esc(WHY[w]) + "</span>" : "";
+  }
 
-  /* an interval drawn against the value line: the bar is the interval, the dot the middle, the tick V */
+  /* an interval drawn against the value line: the bar is the interval, the dot the middle, the tick what it earns */
   function ivBar(lo, mid, hi, V, max) {
     if (lo == null || hi == null || !max) return "";
     const p = x => Math.max(0, Math.min(100, 100 * x / max));
@@ -100,77 +134,215 @@
     if (c == null) return '<span class="asp-faint">no bookings</span>' + (lo != null ? ' <span class="asp-faint">(at least ' + money(lo) + ")</span>" : "");
     return money(c) + ' <span class="asp-faint">' + money(lo) + "–" + money(hi) + "</span>";
   }
+  function rateText(a, b) {
+    if (a == null) return "—";
+    if (b == null || Math.abs(b - a) < 0.0005) return pct1(a);
+    return pct1(a) + ' <span class="asp-faint">→ ' + pct1(b) + "</span>";
+  }
 
   function head() {
     return RSC.pageHeadHtml({ title: "Ad Spend Plan", key: "ad-plan", chip: "Recommendation for marketing",
-      sub: "What to spend on each ad channel this winter, and the evidence behind every number. Click a channel for its proof.",
+      sub: "Where to raise the ad budget, where to cut it, and which areas to focus on this winter: what the next booking costs, "
+        + "what it earns and bills, and what the crews need.",
       howTitle: "How it's decided", how: HOW });
   }
 
-  function teamHtml(c) {
-    if (!c) return "";
-    const jobs = num(c["Jobs"]), ly = num(c["Jobs LY"]), cd = num(c["Crew Days"]), cdp = num(c["Crew Days Possible"]);
-    const dl = num(c["Desk Leads"]), dr = num(c["Desk Room"]), cn = num(c["Control Now"]), cl = num(c["Control LY"]);
-    return '<h2 class="asp-h2">The team today</h2>' + RSC.kpisHtml([
-      { label: "Jobs, last 4 weeks", value: n1(jobs), sub: n1(ly) + " in the same weeks a year ago" + (ly ? " (" + (jobs >= ly ? "+" : "") + Math.round(100 * (jobs / ly - 1)) + "%)" : "") },
-      { label: "Crew-days used", value: pct(cdp ? cd / cdp : null), sub: n1(cd) + " of about " + n1(cdp) + " (" + n1(c["Foremen"]) + " foremen × 5 days × 4 weeks)" },
-      { label: "Sales desk load", value: pct(dr ? dl / dr : null), sub: n1(dl) + " leads in " + monthName(c["Desk Month"]) + " for " + n1(c["Desk Reps"]) + " working reps (room ~270 each)" },
-      { label: "Unpaid sources' bookings", value: cl ? ((cn >= cl ? "+" : "") + Math.round(100 * (cn / cl - 1)) + "%") : "—", sub: span(c["Control From"], c["Control To"]) + " vs a year earlier (one of the year comparison's controls)" },
+  /* ---------------------------------------------------------------- the answer */
+  function answerHtml(d) {
+    const c = d.cap || {};
+    const now = num(c["Spend Now"]), plan = num(c["Plan Spend"]);
+    const ch = d.ch;
+    const dLo = ch.reduce((a, r) => a + (num(r["Delta Lo"]) || 0), 0), dHi = ch.reduce((a, r) => a + (num(r["Delta Hi"]) || 0), 0);
+    const pc = ch.find(r => r.Kind === "mail");
+    const kp = RSC.kpisHtml([
+      { label: "Ad spend a month", value: moneyK(now) + " → " + moneyK(plan), sub: "Dec–Mar · " + signedK(plan - now) + (pc ? " · postcards apart (none mailed before April)" : "") },
+      { label: "Bookings", value: sn1(num(c["Delta Mid"])) + " a month", sub: "10–90%: " + sn1(dLo) + " to " + sn1(dHi) + " (each channel's range added up)" },
+      { label: "Profit", value: signedK(num(c["Profit Change"])) + " a month", sub: "the bookings' profit change less the spend change (the middle; it leans on k, see below)" },
+      { label: "Crew days a week, per foreman", value: f2(num(c["Winter Per Week"])) + " → " + f2(num(c["Plan Per Week"])), sub: "this winter without → with the plan · the floor is " + n1(num(c.Floor)) },
     ]);
+    return '<h2 class="asp-h2">The answer</h2>' + kp + '<p class="asp-sum">' + summaryText(d) + "</p>";
   }
 
-  function planHtml(ch) {
-    const now = ch.reduce((a, r) => a + (num(r["Spend Now"]) || 0), 0);
-    const plan = ch.reduce((a, r) => a + (num(r["Plan Spend"]) || 0), 0);
-    const dm = ch.reduce((a, r) => a + (num(r["Delta Mid"]) || 0), 0);
-    const db = ch.reduce((a, r) => a + (num(r["Delta Mid B"]) || 0), 0);
-    const counts = {};
-    ch.forEach(r => counts[r.Decision] = (counts[r.Decision] || 0) + 1);
-    const mix = ["Raise", "Cut", "Stop", "Test", "Hold", "Off"].filter(k => counts[k]).map(k => counts[k] + " " + DEC[k].say.toLowerCase()).join(" · ");
-    return '<h2 class="asp-h2">The plan</h2>' + RSC.kpisHtml([
-      { label: "Spend today", value: moneyK(now), sub: "a month, each channel's recent run rate" },
-      { label: "Plan", value: moneyK(plan), sub: "a month for December–March (during the Google Local test)" },
-      { label: "Change", value: (plan - now >= 0 ? "+" : "−") + moneyK(Math.abs(plan - now)), sub: mix },
-      { label: "Bookings change", value: (dm >= 0 ? "+" : "−") + n1(Math.abs(dm)) + " a month", sub: "the model's middle; " + (db >= 0 ? "+" : "−") + n1(Math.abs(db)) + " if bookings followed spend fully (no k)" },
-    ]);
+  function summaryText(d) {
+    const moves = d.cells.filter(r => !["Hold", "Off"].includes(r.Decision) && Math.abs((num(r["Plan Spend"]) || 0) - (num(r["Spend Now"]) || 0)) >= 50);
+    const group = dec => {
+      const m = {};
+      moves.filter(r => r.Decision === dec).forEach(r => (m[r.Family] = m[r.Family] || []).push(r));
+      return Object.keys(m).sort((a, b) => sumAbs(m[b]) - sumAbs(m[a])).map(f => "<b>" + esc(f) + "</b>" + (m[f][0].State === "All" ? "" : " in " + listAnd(m[f].sort((a, b) => sumAbs([b]) - sumAbs([a])).map(r => r.State))));
+    };
+    const sumAbs = rs => rs.reduce((a, r) => a + Math.abs((num(r["Plan Spend"]) || 0) - (num(r["Spend Now"]) || 0)), 0);
+    const parts = [];
+    const add = (word, dec) => { const g = group(dec); if (g.length) parts.push(word + " " + listAnd(g)); };
+    add("Raise", "Raise"); add("Test a raise of", "Test"); add("Cut", "Cut"); add("Stop", "Stop");
+    const held = d.cells.filter(r => r.Decision === "Hold" && r.Why === "crews");
+    let s = parts.length ? parts.join(". ") + "." : "Hold every channel: no step is clear enough to take.";
+    s += areasText(d);
+    if (held.length) s += " Hold " + listAnd(held.map(r => esc(r.Family) + " " + esc(r.State))) + " to keep jobs for the crews.";
+    const c = d.cap || {};
+    if (num(c["Short Jobs"]) > 1) {
+      s += " <b>Ads alone won't fill the crews:</b> even with the plan, the crew pools are about <b>" + n1(num(c["Short Jobs"]))
+        + " jobs a month</b> short of " + n1(num(c.Floor)) + " days a week. Raising every channel (by up to half) until a booking costs its profit plus the crew's pay would add only about "
+        + n1(num(c["Fill Jobs"])) + (num(c["Fill Spend"]) > 0 ? " for " + signedK(num(c["Fill Spend"])) + " a month" : "") + ". The rest has to come from converting more of the leads we already get.";
+    }
+    const cuts = d.cells.filter(r => r.Decision === "Cut" && r.Why === "profit").length;
+    if (cuts) s += " <span class=\"asp-caveat\">The cuts lean on one measured fact: past spend changes moved bookings only about a third as far as fitted curves said (k ≈ "
+      + f2(num(c.K)) + "). If that is too pessimistic, they cost more bookings than shown, so each is one −30% step, read again after 4 weeks.</span>";
+    return s;
+  }
+  /* the areas: states whose money holds or grows (best billed per $1 first), and where it pulls back most */
+  function areasText(d) {
+    const st = {};
+    d.cells.filter(r => r.State !== "All" && r.State !== "Other").forEach(r => {
+      const x = st[r.State] = st[r.State] || { now: 0, plan: 0, rev: 0, sw: 0 };
+      x.now += num(r["Spend Now"]) || 0; x.plan += num(r["Plan Spend"]) || 0;
+      x.rev += (num(r.ROAS) || 0) * (num(r.Spend) || 0); x.sw += num(r.Spend) || 0;
+    });
+    const rows = Object.keys(st).map(k => Object.assign({ st: k }, st[k])).filter(x => x.now >= 500);
+    const byKeep = rows.slice().sort((a, b) => b.plan / b.now - a.plan / a.now);
+    let keep = byKeep.filter(x => x.plan >= x.now * 0.9);
+    if (!keep.length) keep = byKeep.slice(0, 2);
+    const back = byKeep.filter(x => x.plan < x.now * 0.85 && !keep.includes(x)).reverse();
+    if (!keep.length && !back.length) return "";
+    const ch = x => { const v = 100 * (x.plan / x.now - 1); return Math.abs(v) < 0.5 ? "holds" : (v > 0 ? "+" : "−") + Math.round(Math.abs(v)) + "%"; };
+    return " <b>Areas:</b> focus on " + listAnd(keep.map(x => esc(x.st) + " (" + ch(x) + ", " + x1(x.sw ? x.rev / x.sw : null) + " billed per $1)"))
+      + ", where the money holds best" + (back.length ? "; pull back most in " + listAnd(back.map(x => esc(x.st) + " (" + ch(x) + ")")) : "") + ".";
+  }
+  function listAnd(a) { return a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; }
+
+  /* ---------------------------------------------------------------- where to move money */
+  function movesHtml(d) {
+    const rows = d.cells.filter(r => Math.abs((num(r["Plan Spend"]) || 0) - (num(r["Spend Now"]) || 0)) >= 50 && r.Decision !== "Off")
+      .sort((a, b) => Math.abs(num(b["Plan Spend"]) - num(b["Spend Now"])) - Math.abs(num(a["Plan Spend"]) - num(a["Spend Now"])));
+    if (!rows.length) return '<h2 class="asp-h2">Where to move money</h2><p class="asp-note">No channel or state moves this time: every step is a hold.</p>';
+    const body = rows.map(r => {
+      const now = num(r["Spend Now"]), plan = num(r["Plan Spend"]), up = plan > now;
+      const keep = r.Why === "crews" || r.Why === "profit+crews";
+      const ref = keep ? num(r["Keep Per Booking"]) : num(r["Value Per Booking"]);
+      return '<tr class="asp-mv" data-fam="' + esc(r.Family) + '" tabindex="0">'
+        + '<td><span class="asp-arrow ' + (up ? "asp-up" : "asp-down") + '" aria-hidden="true">' + (up ? "▲" : "▼") + "</span> <b>" + esc(r.Family) + "</b>"
+        + (r.State !== "All" ? " · " + esc(r.State) : ' <span class="asp-faint">· all states</span>') + (r.Pool ? ' <span class="asp-chip">' + esc(r.Pool) + "</span>" : "")
+        + '<div class="asp-mv-why">' + esc(r.Reason) + "</div></td>"
+        + "<td>" + pill(r.Decision) + " " + whyTag(r.Why, r.Decision) + "</td>"
+        + '<td class="num">' + money(now) + " → <b>" + money(plan) + '</b><div class="' + (up ? "asp-up" : "asp-down") + '">' + signed(plan - now) + "</div></td>"
+        + '<td class="num">' + x1(num(r.ROAS)) + '<div class="asp-faint">' + x1(num(r.POAS)) + " profit" + (r.Family === "Google" ? ", organic incl." : "") + "</div></td>"
+        + '<td class="num">' + rateText(num(r.Rate), num(r["Rate Plan"])) + "</td>"
+        + '<td class="num">' + nextCost(r)
+        + '<div class="asp-faint">vs ' + money(ref) + (keep ? " profit + crew pay" : " earned") + "</div></td>"
+        + '<td class="num">' + sn1(num(r["Delta Jobs"])) + "</td>"
+        + '<td class="num">' + (r.Decision === "Test" ? '<span class="asp-faint">a test</span>' : r.Decision === "Stop" ? '<span class="asp-faint">rule</span>' : sureText(num(r.Sure))) + "</td></tr>";
+    }).join("");
+    return '<h2 class="asp-h2">Where to move money</h2>'
+      + '<p class="asp-lead">Every change, largest first. <b>Billed per $1</b> (ROAS) and <b>profit per $1</b> describe the average dollar over the last three months; '
+      + "the <b>next booking</b> is what one more booking would cost at today's spend, against what it earns (or its profit plus the crew's pay, where it's for the crews). "
+      + "<b>Booking rate</b> today → at the plan: extra leads book at a lower rate. Click a row for its channel's proof.</p>"
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t"><thead><tr><th>Move</th><th>Step</th><th class="num">Today → plan / mo</th>'
+      + '<th class="num">Billed per $1</th><th class="num">Booking rate</th><th class="num">Next booking</th><th class="num">Jobs / mo</th><th class="num">How sure</th></tr></thead><tbody>'
+      + body + "</tbody></table></div></div>";
   }
 
-  function yearCell(r) {
-    const st = r["T2 Status"];
-    if (st === "ok") return '<span class="asp-t2 asp-t2-ok">e ' + f2(r["T2 E"]) + " ± " + f2(r["T2 SE"]) + "</span>";
-    return '<span class="asp-t2">' + esc(YEAR[st] || "—") + "</span>";
+  /* ---------------------------------------------------------------- the crew pools */
+  function poolsHtml(d) {
+    if (!d.pools.length) return "";
+    const cards = POOLS.map(name => {
+      const p = d.pools.find(x => x.Pool === name);
+      if (!p) return "";
+      const fl = num(p.Floor) || 3, win = num(p["Winter Per Week"]), pl = num(p["Plan Per Week"]), nov = num(p["Per Week"]);
+      const below = (pl != null ? pl : win) < fl - 0.05;
+      const pos = v => Math.max(0, Math.min(100, 100 * (v || 0) / 5));
+      const states = (POOL_STATES[name] || []).map(st => {
+        const cs = d.cells.filter(r => r.State === st);
+        const now = cs.reduce((a, r) => a + (num(r["Spend Now"]) || 0), 0), plan = cs.reduce((a, r) => a + (num(r["Plan Spend"]) || 0), 0);
+        if (now < 1 && plan < 1) return "";
+        const sw = cs.reduce((a, r) => a + (num(r.Spend) || 0), 0);
+        const rev = cs.reduce((a, r) => a + (num(r.ROAS) || 0) * (num(r.Spend) || 0), 0), prof = cs.reduce((a, r) => a + (num(r.POAS) || 0) * (num(r.Spend) || 0), 0);
+        const focus = plan > now * 1.05 ? '<span class="rs-pill ok">Focus</span>' : plan < now * 0.95 ? '<span class="rs-pill warn">Pull back</span>' : '<span class="rs-pill mute">Hold</span>';
+        return "<tr><td><b>" + esc(st) + '</b></td><td class="num">' + moneyK(now) + " → <b>" + moneyK(plan) + '</b></td><td class="num">' + x1(sw ? rev / sw : null)
+          + '</td><td class="num">' + x1(sw ? prof / sw : null) + "</td><td>" + focus + "</td></tr>";
+      }).join("");
+      return '<section class="asp-pool">'
+        + '<h3>' + esc(name) + " " + (below ? '<span class="rs-pill warn">below the floor</span>' : '<span class="rs-pill ok">at the floor</span>') + "</h3>"
+        + '<div class="asp-gauge" role="img" aria-label="Crew days a week per foreman: ' + f2(win) + " this winter, " + f2(pl) + " with the plan, floor " + n1(fl) + '">'
+        + '<i class="asp-gauge-win" style="width:' + pos(win) + '%"></i><i class="asp-gauge-plan" style="left:' + pos(win) + "%;width:" + Math.max(0, pos(pl) - pos(win)) + '%"></i>'
+        + '<i class="asp-gauge-floor" style="left:' + pos(fl) + '%"></i></div>'
+        + '<div class="asp-gauge-k"><span>0</span><span>days a week per foreman</span><span>5</span></div>'
+        + '<p class="asp-note"><b>' + n1(num(p.Foremen)) + "</b> foremen · November <b>" + f2(nov) + "</b> days a week · this winter about <b>" + f2(win)
+        + "</b> · with the plan <b>" + f2(pl) + "</b> · floor <b>" + n1(fl) + "</b>." + (num(p.Occasional) > 0 ? " " + n1(num(p.Occasional)) + (num(p.Occasional) > 1 ? " occasional foremen" : " occasional foreman") + " (under 4 days in four weeks) not counted." : "") + "</p>"
+        + '<p class="asp-note">' + (num(p["Gap Jobs"]) > 0.5
+          ? "Short about <b>" + n1(num(p["Gap Jobs"])) + " jobs a month</b>. " + (num(p["Plan Jobs"]) < -0.05
+            ? "The plan takes away <b>" + n1(-num(p["Plan Jobs"])) + "</b>: its cuts here cost more than the jobs are worth even to the crews. "
+            : "The plan adds <b>" + sn1(num(p["Plan Jobs"])) + "</b>. ")
+            + (num(p["Fill Jobs"]) > 0.5 ? "Raising its states by up to half more could add about " + n1(num(p["Fill Jobs"])) + " for " + signedK(num(p["Fill Spend"])) + " a month before a job costs more than its profit plus the crew's pay."
+              : "No state here can be raised before a job costs more than its profit plus the crew's pay.")
+          : "At or above the floor: a booking here is worth its profit. The plan adds <b>" + sn1(num(p["Plan Jobs"])) + "</b> jobs a month.")
+        + (num(p["Floor Cost"]) > 50 ? " Keeping the crews costs about " + moneyK(num(p["Floor Cost"])) + " a month beyond what those jobs earn." : "") + "</p>"
+        + (states ? '<table class="asp-t asp-mini asp-pool-t"><thead><tr><th>State</th><th class="num">Today → plan</th><th class="num">Billed per $1</th><th class="num">Profit per $1</th><th>Focus</th></tr></thead><tbody>' + states + "</tbody></table>" : "")
+        + "</section>";
+    }).join("");
+    return '<h2 class="asp-h2">Areas: the crew pools</h2>'
+      + '<p class="asp-lead">States grouped by the crews that work them. The bar is this winter\'s crew-days a week per foreman (from the last four weeks × the usual '
+      + "December–March level), the darker part what the plan adds, the tick the floor of 3. <b>Focus</b>: the plan puts more money into the state.</p>"
+      + '<div class="asp-pools">' + cards + "</div>";
   }
 
+  /* ---------------------------------------------------------------- the state x channel grid */
+  function gridHtml(d) {
+    const fams = d.ch.filter(r => r.Kind !== "mail" && !/not an ad/.test(r.Reason || "") && d.cells.some(c => c.Family === r.Family && c.State !== "All")).map(r => r.Family);
+    if (!fams.length) return "";
+    const cell = c => {
+      if (!c || (num(c["Spend Now"]) || 0) < 1) return '<td class="asp-gc"><span class="asp-faint">·</span></td>';
+      const now = num(c["Spend Now"]), plan = num(c["Plan Spend"]), dlt = plan - now;
+      const cls = c.Decision === "Stop" ? "stop" : c.Decision === "Test" ? "test" : dlt > now * 0.02 ? "up" : dlt < -now * 0.02 ? "down" : "hold";
+      const lab = c.Decision === "Stop" ? "Stop" : cls === "hold" ? "Hold" : signedK(dlt);
+      return '<td class="asp-gc"><span class="asp-g asp-g-' + cls + '" title="' + esc(c.Family + " · " + c.State + ": " + c.Reason) + '">' + esc(lab) + '</span><div class="asp-faint">' + moneyK(now) + "</div></td>";
+    };
+    let rows = "";
+    POOLS.forEach(p => {
+      rows += '<tr class="asp-gp"><td colspan="' + (fams.length + 1) + '">' + esc(p) + "</td></tr>";
+      (POOL_STATES[p] || []).forEach(st => {
+        const cs = d.cells.filter(c => c.State === st);
+        if (!cs.some(c => (num(c["Spend Now"]) || 0) >= 1)) return;
+        rows += "<tr><th>" + esc(st) + "</th>" + fams.map(f => cell(cs.find(c => c.Family === f))).join("") + "</tr>";
+      });
+    });
+    const allRow = d.ch.filter(r => d.cells.some(c => c.Family === r.Family && c.State === "All") && r.Kind !== "mail" && (num(r["Spend Now"]) || 0) > 0);
+    const others = allRow.length ? '<p class="asp-note"><b>Not placed by state</b> (one plan for all states): ' + allRow.map(r => esc(r.Family) + " " + pill(r.Decision) + " "
+      + moneyK(num(r["Spend Now"])) + " → " + moneyK(num(r["Plan Spend"]))).join(" · ") + ".</p>" : "";
+    return '<h2 class="asp-h2">By state and channel</h2>'
+      + '<p class="asp-lead">Each cell is the change a month (today\'s spend under it). Hover a cell for its reason.</p>'
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-grid-t"><thead><tr><th>State</th>' + fams.map(f => '<th class="asp-gc">' + esc(f) + "</th>").join("")
+      + "</tr></thead><tbody>" + rows + "</tbody></table></div></div>" + others;
+  }
+
+  /* ---------------------------------------------------------------- the channels */
   function tableHtml(ch) {
     const maxC = Math.max(1, ...ch.map(r => Math.min(num(r["CPB Hi"]) || 0, 3 * (num(r["Value Per Booking"]) || 0))), ...ch.map(r => num(r["Value Per Booking"]) || 0)) * 1.05;
     const rows = ch.map(r => {
+      const mail = r.Kind === "mail";
       const now = num(r["Spend Now"]), plan = num(r["Plan Spend"]), V = num(r["Value Per Booking"]);
       const open = S.open === r.Family;
-      const es = num(r["E Star"]);
       return '<tr class="asp-row' + (open ? " on" : "") + '" data-fam="' + esc(r.Family) + '" tabindex="0" aria-expanded="' + open + '">'
         + '<td><b>' + esc(r.Family) + '</b> <span class="asp-car">' + (open ? "▾" : "▸") + "</span></td>"
         + "<td>" + pill(r.Decision) + "</td>"
-        + '<td class="num">' + money(now) + '</td><td class="num"><b>' + money(plan) + "</b></td>"
+        + '<td class="num">' + (mail ? '<span class="asp-faint">none mailed (' + moneyK(num(r["Spend Avg"])) + " avg)</span>" : money(now)) + '</td><td class="num"><b>' + money(plan) + "</b></td>"
         + '<td class="num ' + (plan > now ? "asp-up" : plan < now ? "asp-down" : "") + '">' + (Math.abs(plan - now) < 1 ? "—" : signed(plan - now)) + "</td>"
+        + '<td class="num">' + rateText(num(r.Rate), mail ? null : num(r["Rate Plan"])) + "</td>"
+        + '<td class="num">' + f2(r.G) + "</td>"
+        + '<td class="num">' + x1(num(r.ROAS)) + (r.Family === "Google" ? '<div class="asp-faint">organic incl.</div>' : "") + "</td><td class=\"num\">" + x1(num(r.POAS)) + "</td>"
         + '<td class="asp-cpb">' + cpbText(num(r.CPB), num(r["CPB Lo"]), num(r["CPB Hi"])) + ivBar(num(r["CPB Lo"]), num(r.CPB), num(r["CPB Hi"]), V, maxC) + "</td>"
-        + '<td class="num">' + money(V) + "</td>"
-        + '<td class="num">' + f2(r.E) + ' <span class="asp-faint">± ' + f2(r["E SD"]) + "</span></td>"
-        + '<td class="num">' + (es == null ? "—" : es > 9 ? "&gt;9" : f2(es)) + "</td>"
-        + '<td class="num">' + (r["P Worth"] != null ? pct(r["P Worth"]) : "—") + "</td>"
-        + "<td>" + yearCell(r) + "</td></tr>"
-        + (open ? '<tr class="asp-open"><td colspan="11"><div id="apDetail"></div></td></tr>' : "");
+        + '<td class="num">' + (r.Family === "Google" ? '<span class="asp-faint">unknown</span>' : money(num(r["MC Mid"]))) + '</td><td class="num">' + money(V) + "</td></tr>"
+        + (open ? '<tr class="asp-open"><td colspan="12"><div id="apDetail"></div></td></tr>' : "");
     }).join("");
-    const now = ch.reduce((a, r) => a + (num(r["Spend Now"]) || 0), 0), plan = ch.reduce((a, r) => a + (num(r["Plan Spend"]) || 0), 0);
-    return '<h2 class="asp-h2">Spend per channel</h2>'
-      + '<p class="asp-lead"><b>Average cost</b>: what a booking cost, with its 90% interval (the bar; the tick is what a booking earns). '
-      + "<b>Response e</b>: how much bookings move with spend (e = 0.3: +10% spend, +3% bookings). <b>Break-even e*</b>: the response the "
-      + "next booking would need to pay for itself, so a channel whose e is below e* is over-funded at the margin. <b>Worth it</b>: the share of "
-      + "4,000 draws where the next booking earns more than it costs. <b>Year check</b>: the response implied by this year against last.</p>"
-      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t"><thead><tr><th>Channel</th><th>Decision</th><th class="num">Today / mo</th>'
-      + '<th class="num">Plan / mo</th><th class="num">Change</th><th>Average cost (90%)</th><th class="num">A booking earns</th>'
-      + '<th class="num">Response e</th><th class="num">Break-even e*</th><th class="num">Worth it</th><th>Year check</th></tr></thead><tbody>' + rows
-      + '</tbody><tfoot><tr><td>Total</td><td></td><td class="num">' + money(now) + '</td><td class="num">' + money(plan)
-      + '</td><td class="num">' + signed(plan - now) + '</td><td colspan="6"></td></tr></tfoot></table></div></div>';
+    const live = ch.filter(r => r.Kind !== "mail");
+    const now = live.reduce((a, r) => a + (num(r["Spend Now"]) || 0), 0), plan = live.reduce((a, r) => a + (num(r["Plan Spend"]) || 0), 0);
+    return '<h2 class="asp-h2">Channels</h2>'
+      + '<p class="asp-lead"><b>Falloff g</b>: how bookings follow extra leads (1 = they book like today\'s; 0.8 = +10% leads, +8% bookings). '
+      + "<b>Average cost</b>: what a booking cost, with its 90% interval (the bar; the tick is what a booking earns). "
+      + "<b>Next booking</b>: what one more would cost. Click a channel for its proof.</p>"
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t"><thead><tr><th>Channel</th><th>Step</th><th class="num">Today / mo</th>'
+      + '<th class="num">Plan / mo</th><th class="num">Change</th><th class="num">Booking rate</th><th class="num">Falloff g</th><th class="num">Billed per $1</th>'
+      + '<th class="num">Profit per $1</th><th>Average cost (90%)</th><th class="num">Next booking</th><th class="num">A booking earns</th></tr></thead><tbody>' + rows
+      + '</tbody><tfoot><tr><td>Total (postcards apart)</td><td></td><td class="num">' + money(now) + '</td><td class="num">' + money(plan)
+      + '</td><td class="num">' + signed(plan - now) + '</td><td colspan="7"></td></tr></tfoot></table></div></div>';
   }
 
   /* ---------------------------------------------------------------- one channel's proof */
@@ -191,55 +363,80 @@
         + "<tr><th>Control 2 · steady paid channels</th><td>" + n1(r["T2 Steady Now"]) + " vs " + n1(r["T2 Steady LY"]) + "</td><td>× " + f2(r["T2 R Steady"]) + "</td></tr>";
     }
     rows += "<tr><th>Implied response e</th><td><b>" + f2(e) + (se != null ? " ± " + f2(se) : "") + "</b></td><td>" + (T ? "dispersion φ " + f2(r["T2 Phi"]) : "") + "</td></tr>"
-      + "<tr><th>Verdict</th><td><b>" + esc(st === "ok" ? "read: used in the combined e" : YEAR[st] || st || "—") + "</b></td><td>" + esc(note || "") + "</td></tr>";
+      + "<tr><th>Verdict</th><td><b>" + esc(st === "ok" ? (r.Kind === "pay per lead" ? "read (shown only: a pay-per-lead channel's spend follows its leads)" : "read: used in the combined e") : YEAR[st] || st || "—") + "</b></td><td>" + esc(note || "") + "</td></tr>";
     return '<table class="asp-t asp-mini"><tbody>' + rows + "</tbody></table>";
+  }
+
+  function responseBox(r) {
+    const V = num(r["Value Per Booking"]), ppl = r.Kind === "pay per lead", google = r.Family === "Google";
+    if (google) {
+      return '<section class="asp-box"><h4>What the next booking costs</h4><p class="asp-note">Google Ads sit in the same family as organic Google search, so '
+        + "history can't say how many of its bookings the ads bring. Its own year-on-year lead response is <b>" + f2(r["E Lead"]) + "</b>, the year check "
+        + "reads between the two controls, so the response is drawn evenly over the range the data allows: e from <b>" + f2(num(r.E) - Math.sqrt(3) * num(r["E SD"]))
+        + "</b> to <b>" + f2(num(r.E) + Math.sqrt(3) * num(r["E SD"])) + "</b>. That's why its steps are tests, judged on its average cost: a booking costs <b>"
+        + money(r.CPB) + "</b> against <b>" + money(V) + "</b> earned.</p>"
+        + '<div class="asp-chart"><canvas id="apCurve" aria-label="Bookings a month at each budget"></canvas></div></section>';
+    }
+    const el = num(r["E Lead"]), elu = num(r["E Lead Used"]), g = num(r.G), e = num(r.E), es = num(r["E Star"]);
+    return '<section class="asp-box"><h4>What the next booking costs</h4>'
+      + '<p class="asp-note">Lead response <b>' + f2(el) + "</b>" + (ppl ? " (pay per lead: the lead is bought at about its price, no k)" : " × k <b>" + f2(r.K) + "</b> = <b>" + f2(elu) + "</b>")
+      + ", × booking-rate falloff g <b>" + f2(g) + "</b> gives e = <b>" + f2(num(r["E Model"])) + "</b>"
+      + (num(r["Did Weight"]) > 0 ? "; with the year check (weight " + pct(r["Did Weight"]) + ") <b>" + f2(e) + "</b> ± " + f2(r["E SD"]) : " ± " + f2(r["E Model SD"])) + ". "
+      + "+10% spend → about +" + n1(100 * (Math.pow(1.1, elu || 0) - 1)) + "% leads and +" + n1(100 * (Math.pow(1.1, e || 0) - 1)) + "% bookings. "
+      + "The next booking costs <b>" + money(r["MC Mid"]) + "</b> (10–90%: " + money(r["MC Lo"]) + "–" + money(r["MC Hi"]) + ") against <b>" + money(V) + "</b> earned "
+      + "(it pays for itself only if e is above <b>" + (es == null ? "—" : es > 9 ? "9" : f2(es)) + "</b>): worth it in <b>" + pct(r["P Worth"]) + "</b> of the draws, at the channel level.</p>"
+      + '<div class="asp-chart"><canvas id="apCurve" aria-label="Bookings a month at each budget"></canvas></div>'
+      + '<div class="asp-chart asp-chart-s"><canvas id="apNext" aria-label="Cost of the next booking at each budget"></canvas></div></section>';
+  }
+
+  function falloffBox(r) {
+    const g = num(r.G), raw = num(r["G Raw"]), se = num(r["G Raw SE"]), gp = num(r["G Pool"]);
+    const drop = g != null ? 100 * (Math.pow(1.1, g) / 1.1 - 1) : null;
+    return '<section class="asp-box"><h4>Booking rate as leads rise</h4>'
+      + '<p class="asp-note">Measured on 24 months of ' + esc(r.Family) + "'s states month by month, with each state's own level and each month's company-wide level taken out: "
+      + (raw != null ? "its own reading is <b>" + f2(raw) + "</b> ± " + f2(se) + (num(r["G Cells"]) ? " over " + n1(num(r["G Cells"])) + " states" : "") + ", " : "too little of its own history to read, so ")
+      + "shrunk toward all channels' <b>" + f2(gp) + "</b> ± " + f2(r["G Pool SE"]) + " gives <b>g = " + f2(g) + "</b>. "
+      + (drop != null && Math.abs(drop) >= 0.1 ? "+10% leads bring +" + n1(100 * (Math.pow(1.1, g) - 1)) + "% bookings: the booking rate falls about " + n1(Math.abs(drop)) + "%." : "Extra leads book about like today's.")
+      + "</p><p class=\"asp-note\">Booking rate over the last three months: <b>" + pct1(num(r.Rate)) + "</b>" + (r.Kind !== "mail" && num(r["Rate Plan"]) != null ? ", at the plan <b>" + pct1(num(r["Rate Plan"])) + "</b>" : "") + ".</p></section>";
   }
 
   function detailHtml(r) {
     const V = num(r["Value Per Booking"]), fam = r.Family;
-    const states = (S.data.st[fam] || []).slice().sort((a, b) => (num(b.Spend) || 0) - (num(a.Spend) || 0));
-    const pw = num(r["Prior Weight"]), es = num(r["E Star"]);
-    const google = fam === "Google" || fam === "Google Local";
-    const stRows = states.map(s => {
+    const cells = (S.data.st[fam] || []).slice().sort((a, b) => (num(b["Spend Now"]) || num(b.Spend) || 0) - (num(a["Spend Now"]) || num(a.Spend) || 0));
+    const stRows = cells.map(s => {
       const lo = num(s["CPB Lo"]), hi = num(s["CPB Hi"]);
-      return "<tr><td><b>" + esc(s.State) + '</b></td><td class="num">' + money(s.Spend) + '</td><td class="num">' + n1(s["Leads Month"])
-        + '</td><td class="num">' + n1(s.Bookings) + "</td><td>" + cpbText(num(s.CPB), lo, hi)
-        + ivBar(lo, num(s.CPB), hi, V, Math.max(V * 2.5, 1)) + '</td><td class="num"><b>' + money(s["Plan Spend"]) + "</b></td><td>" + pill(s.Decision)
-        + '</td><td class="asp-faint">' + esc(s["Spend Basis"]) + "</td></tr>";
+      return "<tr><td><b>" + esc(s.State) + '</b>' + (s.Pool ? ' <span class="asp-faint">' + esc(s.Pool) + "</span>" : "") + '</td><td class="num">' + money(s["Spend Now"]) + " → <b>" + money(s["Plan Spend"])
+        + "</b></td><td>" + pill(s.Decision) + " " + whyTag(s.Why, s.Decision) + '</td><td class="num">' + n1(s["Leads Month"]) + '</td><td class="num">' + rateText(num(s.Rate), num(s["Rate Plan"]))
+        + "</td><td>" + cpbText(num(s.CPB), lo, hi) + ivBar(lo, num(s.CPB), hi, num(s["Value Per Booking"]), Math.max((num(s["Value Per Booking"]) || V) * 2.5, 1))
+        + '</td><td class="num">' + nextCost(s) + '</td><td class="num">' + money(s["Value Per Booking"]) + '<div class="asp-faint">+ crew pay ' + money(s["Keep Per Booking"])
+        + '</div></td><td class="num">' + x1(num(s.ROAS)) + " / " + x1(num(s.POAS)) + '</td></tr><tr class="asp-rsn"><td colspan="9">' + esc(s.Reason) + '<span class="asp-faint"> · spend: ' + esc(s["Spend Basis"]) + "</span></td></tr>";
     }).join("");
-    const testBox = r["Test States"] ? '<section class="asp-box"><h4>The state test</h4><p class="asp-note">Pause it in <b>' + esc(r["Test States"])
-      + "</b> for 8 weeks; the other states are the control. Those states bring about <b>" + n1(r["Test Leads"]) + "</b> leads in 8 weeks, so the test can detect a change in leads of <b>"
-      + pct(r["Test MDE"]) + "</b> or more (80% power, 5% two-sided)" + (r.Decision === "Test" ? ", enough to be worth running." : ": not enough to be worth running, so the budget holds instead.") + "</p></section>" : "";
+    const testBox = r["Test States"] && fam === "Google" ? '<section class="asp-box"><h4>The test</h4><p class="asp-note">Raise it 30% in <b>' + esc(r["Test States"])
+      + "</b> for 8 weeks and leave <b>" + esc(r["Test Control"] || "the other states") + "</b> alone. Read it on the ad account's own conversion count "
+      + "(the calls, forms and other actions Google counts for the ads: more than leads, and no organic search): about <b>" + n1(r["Test Leads"])
+      + "</b> in the raised states over 8 weeks, enough to see a rise of <b>" + pct(r["Test MDE"]) + "</b> or more against the others. "
+      + "Keep the raise if they rise that much. If they don't, a gain wasn't seen (it may still be there, smaller): return the money, or run it 8 more weeks.</p></section>" : "";
     return '<div class="asp-d">'
       + '<div class="asp-d-head"><h3>' + esc(fam) + " " + pill(r.Decision) + '</h3><p class="asp-reason">' + esc(r.Reason) + "</p></div>"
       + RSC.kpisHtml([
-        { label: "Today → plan", value: money(r["Spend Now"]) + " → " + money(r["Plan Spend"]), sub: "a month · spend from " + (r["Spend Basis"] || "—") },
-        { label: "Bookings change", value: (num(r["Delta Mid"]) >= 0 ? "+" : "") + n1(r["Delta Mid"]) + " a month", sub: "10–90%: " + n1(r["Delta Lo"]) + " to " + n1(r["Delta Hi"]) + "; " + n1(r["Delta Mid B"]) + " if bookings followed spend fully" },
-        { label: "A booking earns", value: money(V), sub: "profit per job before ads · bills " + money(r["Billed Per Booking"]) },
+        { label: "Today → plan", value: (r.Kind === "mail" ? "none" : money(r["Spend Now"])) + " → " + money(r["Plan Spend"]), sub: "a month · spend from " + (r["Spend Basis"] || "—") },
+        { label: "Bookings change", value: sn1(num(r["Delta Mid"])) + " a month", sub: "10–90%: " + n1(r["Delta Lo"]) + " to " + n1(r["Delta Hi"]) + " · profit " + signed(num(r["Profit Change"])) + " a month" },
+        { label: "A booking earns", value: money(V), sub: "profit per job before ads, winter · bills " + money(r["Billed Per Booking"]) },
         { label: "Average cost", value: r.CPB != null ? money(r.CPB) : "no bookings", sub: "90%: " + money(r["CPB Lo"]) + "–" + money(r["CPB Hi"]) + " · " + n1(r["Bookings Base"]) + " bookings, " + span(r["Base From"], r["Base To"]) },
       ])
-      + '<div class="asp-grid">'
-      + '<section class="asp-box"><h4>B · The response model</h4>'
-      + '<p class="asp-note">b = <b>' + f2(r.B) + "</b> ± " + f2(r["B SD"]) + (pw != null ? " (" + pct(pw) + " a typical value for its kind, " + pct(1 - pw) + " its own history)" : "")
-      + " × k = <b>" + f2(r.K) + "</b> ± " + f2(r["K SD"]) + " gives e = <b>" + f2(r["E Model"]) + "</b> ± " + f2(r["E Model SD"]) + "."
-      + (num(r["Did Weight"]) > 0 ? " With the year comparison (weight " + pct(r["Did Weight"]) + "), the combined e is <b>" + f2(r.E) + "</b> ± " + f2(r["E SD"]) + "." : "")
-      + " The next booking pays for itself only if e is above <b>e* = " + (es == null ? "—" : es > 9 ? "over 9" : f2(es)) + "</b>. It costs <b>" + money(r["MC Mid"])
-      + "</b> (10–90%: " + money(r["MC Lo"]) + "–" + money(r["MC Hi"]) + ") against <b>" + money(V) + "</b> earned: worth it in <b>" + pct(r["P Worth"]) + "</b> of the draws.</p>"
-      + '<div class="asp-chart"><canvas id="apCurve" aria-label="Bookings a month at each budget"></canvas></div>'
-      + '<div class="asp-chart asp-chart-s"><canvas id="apNext" aria-label="Cost of the next booking at each budget"></canvas></div></section>'
-      + '<section class="asp-box"><h4>C · This year against last year</h4>' + yearTable(r, "T2")
-      + (google ? '<h4 class="asp-h4b">D · Google Ads and Google Local together</h4>' + yearTable(r, "J") : "") + "</section>"
+      + '<div class="asp-grid">' + responseBox(r) + '<div class="asp-stack">' + falloffBox(r)
+      + '<section class="asp-box"><h4>This year against last year</h4>' + yearTable(r, "T2")
+      + (fam === "Google" || fam === "Google Local" ? '<h4 class="asp-h4b">Google Ads and Google Local together</h4>' + yearTable(r, "J") : "") + "</section></div>"
       + "</div>" + testBox
+      + (cells.length ? '<section class="asp-box"><h4>By state · ' + esc(span(cells[0].From, cells[0].To)) + "</h4>"
+        + '<div class="asp-scroll"><table class="asp-t"><thead><tr><th>State</th><th class="num">Today → plan / mo</th><th>Step</th><th class="num">Leads / mo</th><th class="num">Booking rate</th>'
+        + '<th>Average cost (90%)</th><th class="num">Next booking</th><th class="num">Earns</th><th class="num">Billed / profit per $1</th></tr></thead><tbody>'
+        + stRows + "</tbody></table></div>"
+        + '<p class="asp-note">Where spend is “split by leads”, a state\'s spend is the channel\'s spend shared out by its leads, so its cost per booking follows its booking rate, not its own bill.</p></section>' : "")
       + '<section class="asp-box"><h4>History · 24 months</h4><div class="asp-grid3">'
       + '<div class="asp-chart asp-chart-s"><canvas id="apSpend" aria-label="Spend per month"></canvas></div>'
       + '<div class="asp-chart asp-chart-s"><canvas id="apBook" aria-label="Bookings per month"></canvas></div>'
       + '<div class="asp-chart asp-chart-s"><canvas id="apCpb" aria-label="Cost per booking per month"></canvas></div></div></section>'
-      + (states.length ? '<section class="asp-box"><h4>By state · ' + esc(span(states[0].From, states[0].To)) + "</h4>"
-        + '<div class="asp-scroll"><table class="asp-t"><thead><tr><th>State</th><th class="num">Spend / mo</th><th class="num">Leads / mo</th><th class="num">Bookings</th>'
-        + '<th>Average cost (90%)</th><th class="num">Plan / mo</th><th>Decision</th><th>How spend is placed</th></tr></thead><tbody>'
-        + stRows + "</tbody></table></div>"
-        + '<p class="asp-note">A state loses its money when a booking there costs more than V even at the optimistic end. Where spend is “split by leads”, '
-        + "the state's spend is the channel's spend shared by its leads, so its cost per booking follows its booking rate, not its own bill.</p></section>" : "")
       + "</div>";
   }
 
@@ -267,6 +464,7 @@
       mk("apNext", { type: "line", data: { labels, datasets: [
         { label: "The next booking costs", data: cv.map(c => num(c["Next Cost"])), borderColor: warn, borderWidth: 2, pointRadius: 0 },
         { label: "A booking earns", data: cv.map(() => V), borderColor: blue, borderDash: [6, 4], borderWidth: 2, pointRadius: 0 },
+        { label: "Profit + the crew's pay (the crew-floor limit)", data: cv.map(() => num(r["Keep Per Booking"])), borderColor: ink, borderDash: [2, 4], borderWidth: 2, pointRadius: 0 },
       ] }, options: Object.assign({}, base, { plugins: { legend: { display: true, labels: { color: ink, boxWidth: 12 } }, title: title("The next booking's cost against what it earns") } }) });
     }
     const mo = (S.data.mo[fam] || []).slice().sort((a, b) => a.Month < b.Month ? -1 : 1);
@@ -284,8 +482,8 @@
   }
 
   /* PROVISIONAL (his word, 1 Dec 2026: "we cant plan for anything until we correct novembers data from our software").
-     Since 23 Nov the office closes jobs in the software, which the portal can't read yet (ZTS-15): while the closings
-     stop short of the window, recent jobs and bookings are understated and so is everything built on them. */
+     While the closings stop short of the window, recent jobs and bookings are understated and so is everything built
+     on them. Since ZTS-15 (1 Dec) the software's jobs are loaded, so this clears by itself. */
   function provisionalHtml(c) {
     const last = c && c["Closings Last"], to = c && c["To"];
     if (!last || !to || String(last).slice(0, 10) >= String(to).slice(0, 10)) return "";
@@ -296,21 +494,24 @@
       + "data is loaded.</div>";
   }
 
+  function openChannel(host, fam, scroll) {
+    S.open = S.open === fam && !scroll ? null : fam;
+    try { S.open ? sessionStorage.setItem(LS, S.open) : sessionStorage.removeItem(LS); } catch (e) { /* none */ }
+    paint(host);
+    if (S.open) { const el = host.querySelector(".asp-open"); if (el) el.scrollIntoView({ block: scroll ? "start" : "nearest", behavior: "smooth" }); }
+  }
+
   function paint(host) {
     const d = S.data;
-    host.innerHTML = '<div class="asp">' + head() + provisionalHtml(d.cap) + teamHtml(d.cap) + planHtml(d.ch) + tableHtml(d.ch)
+    host.innerHTML = '<div class="asp">' + head() + provisionalHtml(d.cap) + answerHtml(d) + movesHtml(d) + poolsHtml(d) + gridHtml(d) + tableHtml(d.ch)
       + '<p class="asp-foot">Built ' + esc(String((d.ch[0] || {})["Update Date"] || "").slice(0, 16)) + " UTC with the hourly data run · a recommendation for marketing; nothing here changes an ad account.</p></div>";
-    host.querySelectorAll("tr.asp-row").forEach(tr => {
-      const go = () => {
-        const f = tr.getAttribute("data-fam");
-        S.open = S.open === f ? null : f;
-        try { S.open ? sessionStorage.setItem(LS, S.open) : sessionStorage.removeItem(LS); } catch (e) { /* none */ }
-        paint(host);
-        if (S.open) { const el = host.querySelector(".asp-open"); if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
-      };
+    const bind = (sel, scroll) => host.querySelectorAll(sel).forEach(tr => {
+      const go = () => openChannel(host, tr.getAttribute("data-fam"), scroll);
       tr.onclick = go;
       tr.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } };
     });
+    bind("tr.asp-row", false);
+    bind("tr.asp-mv", true);
     if (S.open) {
       const r = d.ch.find(x => x.Family === S.open);
       const box = host.querySelector("#apDetail");
@@ -325,7 +526,7 @@
     async render(host) {
       injectStyle();
       try { S.open = sessionStorage.getItem(LS) || null; } catch (e) { S.open = null; }
-      host.innerHTML = RSC.loadingHtml("Ad Spend Plan", "Reading each channel's evidence…");
+      host.innerHTML = RSC.loadingHtml("Ad Spend Plan", "Reading each channel and state…");
       try {
         const [ch, st, mo, cv, cap] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap"].map(k => RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
@@ -347,10 +548,12 @@
     st.id = "asp-style";
     st.textContent = [
       ".asp{min-width:0}",
-      ".asp-h2{font-size:17px;margin:22px 0 10px;color:var(--ink)}",
+      ".asp-h2{font-size:17px;margin:24px 0 10px;color:var(--ink)}",
       ".asp-warn{margin:12px 0 4px;padding:12px 16px;border-radius:12px;background:var(--warn-bg);color:var(--ink);border:1px solid var(--warn);border-left-width:5px;font-size:14px;line-height:1.55;max-width:120ch}",
       ".asp-warn b{color:var(--warn)}",
+      ".asp-sum{margin:12px 0 0;padding:14px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line-2);border-left:5px solid var(--brand);font-size:15px;line-height:1.6;color:var(--ink);max-width:130ch}",
       ".asp-lead{color:var(--muted);font-size:13.5px;margin:0 0 10px;max-width:120ch;line-height:1.55}",
+      ".asp-caveat{color:var(--muted);font-size:14px}",
       ".asp-card{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.06),0 6px 18px rgba(15,23,42,.05)}",
       ".asp-scroll{overflow-x:auto;max-width:100%}",
       ".asp-t{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}",
@@ -358,12 +561,20 @@
       ".asp-t td{padding:10px 12px;border-bottom:1px solid var(--line-2);vertical-align:middle;color:var(--ink)}",
       ".asp-t th.num,.asp-t td.num{text-align:right}",
       ".asp-t tfoot td{font-weight:800;background:var(--panel-2);border-top:2px solid var(--line-2);border-bottom:0}",
-      ".asp-t tr.asp-row{cursor:pointer}",
-      ".asp-t tr.asp-row td:first-child{box-shadow:inset 3px 0 0 transparent}",
-      ".asp-t tr.asp-row:hover td:first-child,.asp-t tr.asp-row.on td:first-child{box-shadow:inset 3px 0 0 var(--brand)}",
+      ".asp-t tr.asp-row,.asp-t tr.asp-mv{cursor:pointer}",
+      ".asp-t tr.asp-row td:first-child,.asp-t tr.asp-mv td:first-child{box-shadow:inset 3px 0 0 transparent}",
+      ".asp-t tr.asp-row:hover td:first-child,.asp-t tr.asp-row.on td:first-child,.asp-t tr.asp-mv:hover td:first-child{box-shadow:inset 3px 0 0 var(--brand)}",
       ".asp-t tr.asp-row.on td{background:color-mix(in srgb,var(--brand) 7%,var(--panel))}",
-      ".asp-t tr.asp-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}",
+      ".asp-t tr.asp-row:focus-visible,.asp-t tr.asp-mv:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}",
       ".asp-t tr.asp-open>td{background:var(--panel-2);padding:16px}",
+      ".asp-t tr.asp-rsn td{padding-top:0;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--line-2)}",
+      ".asp-mv-why{color:var(--muted);font-size:12.5px;margin-top:4px;max-width:70ch;white-space:normal;line-height:1.45}",
+      ".asp-arrow{font-size:12px}",
+      ".asp-chip{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line-2);color:var(--muted);margin-left:4px}",
+      ".asp-why{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;margin-left:2px;white-space:nowrap}",
+      ".asp-why-profit{background:var(--pos-bg);color:var(--pos)}",
+      ".asp-why-crew{background:color-mix(in srgb,var(--blue) 14%,var(--panel));color:var(--blue)}",
+      ".asp-why-test{background:color-mix(in srgb,var(--amber) 16%,var(--panel));color:var(--ink)}",
       ".asp-car{color:var(--faint);font-size:12px}",
       ".asp-up{color:var(--pos);font-weight:700}",
       ".asp-down{color:var(--warn);font-weight:700}",
@@ -373,12 +584,29 @@
       ".asp-iv-r{position:absolute;top:1px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--blue) 45%,transparent)}",
       ".asp-iv-m{position:absolute;top:-1px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--blue)}",
       ".asp-iv-v{position:absolute;top:-3px;width:2px;height:14px;margin-left:-1px;background:var(--ink)}",
-      ".asp-t2{font-size:12.5px;font-weight:700;padding:2px 9px;border-radius:999px;white-space:nowrap;background:var(--panel-2);color:var(--muted);border:1px solid var(--line-2)}",
-      ".asp-t2-ok{background:var(--pos-bg);color:var(--pos);border-color:transparent}",
+      ".asp-pools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}",
+      ".asp-pool{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:14px 16px;min-width:0}",
+      ".asp-pool h3{margin:0 0 10px;font-size:16px;color:var(--ink);display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+      ".asp-gauge{position:relative;height:14px;border-radius:7px;background:var(--panel-2);border:1px solid var(--line-2);margin:4px 0 2px}",
+      ".asp-gauge-win{position:absolute;left:0;top:0;bottom:0;border-radius:7px 0 0 7px;background:color-mix(in srgb,var(--blue) 40%,transparent)}",
+      ".asp-gauge-plan{position:absolute;top:0;bottom:0;background:var(--blue)}",
+      ".asp-gauge-floor{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:var(--ink);border-radius:2px}",
+      ".asp-gauge-k{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;margin-bottom:8px}",
+      ".asp-pool-t{margin-top:6px}",
+      ".asp-grid-t td.asp-gc,.asp-grid-t th.asp-gc{text-align:center;white-space:nowrap}",
+      ".asp-grid-t tr.asp-gp td{background:var(--panel-2);font-weight:800;font-size:13px;color:var(--muted);padding:7px 12px}",
+      ".asp-grid-t tbody th{background:none;border-bottom:1px solid var(--line-2);text-transform:none;letter-spacing:0;font-size:14px}",
+      ".asp-g{display:inline-block;min-width:62px;font-weight:800;font-size:13px;padding:3px 8px;border-radius:8px}",
+      ".asp-g-up{background:var(--pos-bg);color:var(--pos)}",
+      ".asp-g-down{background:var(--warn-bg);color:var(--warn)}",
+      ".asp-g-stop{background:var(--neg-bg);color:var(--neg)}",
+      ".asp-g-test{background:color-mix(in srgb,var(--amber) 16%,var(--panel));color:var(--ink)}",
+      ".asp-g-hold{background:var(--panel-2);color:var(--muted)}",
       ".asp-d{display:grid;gap:14px}",
       ".asp-d-head h3{margin:0;font-size:19px;color:var(--ink);display:flex;align-items:center;gap:10px;flex-wrap:wrap}",
       ".asp-reason{margin:6px 0 0;color:var(--muted);font-size:14px;max-width:120ch}",
       ".asp-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px}",
+      ".asp-stack{display:grid;gap:14px;align-content:start;min-width:0}",
       ".asp-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}",
       ".asp-box{background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:14px 16px;min-width:0}",
       ".asp-box h4{margin:0 0 8px;font-size:14px;color:var(--ink);text-transform:uppercase;letter-spacing:.04em}",
@@ -386,9 +614,10 @@
       ".asp-note{margin:0 0 10px;color:var(--muted);font-size:13.5px;line-height:1.6}",
       ".asp-chart{position:relative;height:230px;margin-top:6px}",
       ".asp-chart-s{height:190px}",
-      ".asp-mini th{background:none;border-bottom:1px solid var(--line-2);text-transform:none;letter-spacing:0;font-size:13px;color:var(--muted);width:38%;white-space:normal}",
+      ".asp-mini th{background:none;border-bottom:1px solid var(--line-2);text-transform:none;letter-spacing:0;font-size:13px;color:var(--muted);white-space:normal}",
       ".asp-mini td{font-size:13.5px}",
       ".asp-foot{color:var(--faint);font-size:12.5px;margin:12px 0 0}",
+      "@media (max-width:1100px){.asp-pools{grid-template-columns:1fr}}",
       "@media (max-width:900px){.asp-grid,.asp-grid3{grid-template-columns:1fr}}",
     ].join("\n");
     document.head.appendChild(st);
