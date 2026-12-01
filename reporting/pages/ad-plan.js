@@ -40,7 +40,7 @@
     "T2 R Steady", "T2 E", "T2 SE", "T2 Phi", "T2 Status", "T2 Note", "J From", "J To", "J Spend Now", "J Spend LY", "J Book Now",
     "J Book LY", "J E", "J SE", "J Status", "J Note", "Test States", "Test MDE", "Test Leads", "Test Control", "Decision", "Reason", "Plan Spend",
     "Plan Multiple", "Delta Lo", "Delta Mid", "Delta Hi", "Delta Jobs", "Profit Change", "Floor Cost", "Season Spend", "Season Jobs Plan",
-    "Season Jobs Measured", "Update Date"];
+    "Season Jobs Measured", "Season Jobs Autumn", "Update Date"];
   const DS = {
     ap_channel: { table: "mart_adplan_channel", cols: CH_COLS },
     ap_state: { table: "mart_adplan_state", cols: ["Company", "Family", "State", "Pool", "From", "To", "Spend", "Spend Now",
@@ -641,26 +641,28 @@
   function seasonHtml() {
     const rows = S.data.ch.filter(r => num(r["Season Spend"]) > 0);
     if (!rows.length) return "";
-    let tp = 0, tm = 0, tpOnly = 0;
+    let tp = 0, tm = 0, ta = 0, worst = null;
     const body = rows.map(r => {
-      const sp = num(r["Season Spend"]), pj = num(r["Season Jobs Plan"]), mj = num(r["Season Jobs Measured"]);
-      if (pj != null) tpOnly += pj;
-      if (pj != null && mj != null) { tp += pj; tm += mj; }
+      const sp = num(r["Season Spend"]), pj = num(r["Season Jobs Plan"]), mj = num(r["Season Jobs Measured"]), aj = num(r["Season Jobs Autumn"]);
+      if (pj != null && mj != null) { tp += pj; tm += mj; ta += aj != null ? aj : mj; }
       const gap = pj != null && mj != null ? mj - pj : null;
+      if (gap != null && (!worst || gap < worst.gap)) worst = { fam: r.Family, gap: gap };
       const why = r.Kind === "mail" ? "per mailing: its jobs follow the drops, not a curve" : r.Family === "Google" ? "Google's response is a range (mixed with organic search)"
-        : "";
+        : r.Family === "Google Local" ? "with its free listing, as the plan counts it" : "";
       return "<tr><td><b>" + esc(r.Family) + '</b></td><td class="num">' + moneyK(sp) + '</td><td class="num">' + (pj == null ? "—" : n1(pj))
         + '</td><td class="num">' + (mj == null ? "—" : n1(mj)) + '</td><td class="num ' + (gap == null ? "" : gap < -0.1 * (pj || 1) ? "asp-down" : gap > 0.1 * (pj || 1) ? "asp-up" : "")
         + '">' + (gap == null ? "—" : sn1(gap)) + '</td><td class="asp-faint">' + esc(why) + "</td></tr>";
     }).join("");
-    const lead = tp ? "Where both can be read, the plan expects <b>" + n1(tp) + "</b> jobs from its platforms' money; at the measured response the same money brings about <b>"
-      + n1(tm) + "</b> (" + sn1(tm - tp) + "). " : "";
+    const share = worst && tm < tp && worst.gap < 0 ? -worst.gap / (tp - tm) : 0;
+    const lead = tp ? "At last season's response, the plan's platform money brings about <b>" + n1(tm) + "</b> of the <b>" + n1(tp) + "</b> jobs it expects ("
+      + sn1(tm - tp) + ")" + (share >= 0.5 ? ", and most of the gap is <b>" + esc(worst.fam) + "</b> (" + sn1(worst.gap) + ")" : "") + ". "
+      + (ta && Math.abs(ta - tm) >= 0.05 * tm ? "If this autumn's weaker booking level carried into the season, it would be about " + n1(ta) + ". " : "") : "";
     return '<h2 class="asp-h2">Season 2027 check</h2>'
-      + '<p class="asp-lead">The Season 2027 team plan\'s money per platform, against what this page\'s measured response says that money brings over the season '
-      + "(each month's spend against today's, at each channel's response, in that month's season). " + lead
-      + "The plan's split ranks platforms by return per dollar, an average; this reads the <i>next</i> dollar. Where they disagree, the plan's split can be revisited: that's a money call, and nothing here changes it.</p>"
+      + '<p class="asp-lead">The Season 2027 team plan\'s money per platform, against what it brought last season: each platform\'s bookings in the same months of 2026, '
+      + "scaled by how far the money moves, at that platform's measured response (more money brings less than its share). " + lead
+      + "The plan ranks platforms by return per dollar, an average; this reads what the extra dollars bring. Where they disagree, the plan's split can be revisited: that's a money call, and nothing here changes it.</p>"
       + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t"><thead><tr><th>Platform</th><th class="num">Plan spend, season</th><th class="num">Plan expects jobs</th>'
-      + '<th class="num">Measured response gives</th><th class="num">Gap</th><th>Note</th></tr></thead><tbody>' + body + "</tbody></table></div></div>";
+      + '<th class="num">Last season\'s response gives</th><th class="num">Gap</th><th>Note</th></tr></thead><tbody>' + body + "</tbody></table></div></div>";
   }
 
   /* ---------------------------------------------------------------- the what-if calculator */
