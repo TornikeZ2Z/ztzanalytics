@@ -38,7 +38,7 @@
     ap_curve: { table: "mart_adplan_curve", cols: ["Company", "Family", "Multiple", "Spend", "Book Lo", "Book Mid", "Book Hi", "Next Cost"] },
     ap_cap: { table: "mart_adplan_capacity", cols: ["Company", "From", "To", "Jobs", "Jobs LY", "Foremen", "Foremen LY", "Crew Days",
       "Crew Days LY", "Crew Days Possible", "Desk Month", "Desk Reps", "Desk Leads", "Desk Room", "Control Now", "Control LY",
-      "Control From", "Control To", "K", "K SD", "Plan Months", "Update Date"] },
+      "Control From", "Control To", "K", "K SD", "Closings Last", "Plan Months", "Update Date"] },
   };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
@@ -283,9 +283,22 @@
     }
   }
 
+  /* PROVISIONAL (his word, 1 Dec 2026: "we cant plan for anything until we correct novembers data from our software").
+     Since 23 Nov the office closes jobs in the software, which the portal can't read yet (ZTS-15): while the closings
+     stop short of the window, recent jobs and bookings are understated and so is everything built on them. */
+  function provisionalHtml(c) {
+    const last = c && c["Closings Last"], to = c && c["To"];
+    if (!last || !to || String(last).slice(0, 10) >= String(to).slice(0, 10)) return "";
+    return '<div class="asp-warn" role="alert"><b>Provisional: don’t act on this plan yet.</b> Closed jobs in the portal stop on '
+      + esc(new Date(String(last).slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-US", { day: "numeric", month: "long", timeZone: "UTC" }))
+      + ": since then the office closes jobs in the software, which the portal can’t read yet. Recent jobs and bookings are "
+      + "understated, and so are the team figures and every channel’s results below. The plan is read again once the software’s "
+      + "data is loaded.</div>";
+  }
+
   function paint(host) {
     const d = S.data;
-    host.innerHTML = '<div class="asp">' + head() + teamHtml(d.cap) + planHtml(d.ch) + tableHtml(d.ch)
+    host.innerHTML = '<div class="asp">' + head() + provisionalHtml(d.cap) + teamHtml(d.cap) + planHtml(d.ch) + tableHtml(d.ch)
       + '<p class="asp-foot">Built ' + esc(String((d.ch[0] || {})["Update Date"] || "").slice(0, 16)) + " UTC with the hourly data run · a recommendation for marketing; nothing here changes an ad account.</p></div>";
     host.querySelectorAll("tr.asp-row").forEach(tr => {
       const go = () => {
@@ -335,6 +348,8 @@
     st.textContent = [
       ".asp{min-width:0}",
       ".asp-h2{font-size:17px;margin:22px 0 10px;color:var(--ink)}",
+      ".asp-warn{margin:12px 0 4px;padding:12px 16px;border-radius:12px;background:var(--warn-bg);color:var(--ink);border:1px solid var(--warn);border-left-width:5px;font-size:14px;line-height:1.55;max-width:120ch}",
+      ".asp-warn b{color:var(--warn)}",
       ".asp-lead{color:var(--muted);font-size:13.5px;margin:0 0 10px;max-width:120ch;line-height:1.55}",
       ".asp-card{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.06),0 6px 18px rgba(15,23,42,.05)}",
       ".asp-scroll{overflow-x:auto;max-width:100%}",
