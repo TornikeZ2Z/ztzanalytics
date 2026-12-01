@@ -14,6 +14,13 @@
    looked at. His call, and the right one — reports and time, nothing about the substance
    of somebody's work.
 
+   PAGES VIEW (1 Dec 2026, his ask: "prepare a little usage thing for each page and if the page is not really used -
+   retire it"). Every page the sidebar can show, how often people other than him opened it in the window, by how
+   many, for how long, and when last -- with a status. His own opens sit apart: he opens every page while building
+   it. "Light" = opened by others less than once a week on average. Retired pages live in the owner-only sidebar
+   group "Retired (not used)"; pages the software took over in "Migrated to Software". The page's place comes from
+   the shell itself (groupOf, RETIRED, TAB_HOSTED, ADMIN_ONLY), so this list never needs keeping.
+
    Styles are namespaced .ua-* (see the page-CSS collision rule) and use portal tokens only,
    so dark and light both follow. */
 
@@ -22,6 +29,9 @@ const UA = (() => {
   let drill = null;        // { email, ...sessions payload } while drilled in
   let days = "30";
   let busy = false;
+  let view = "people";     // "people" | "pages"
+  let pdata = null;        // the pages view payload
+  let pfilter = "all";
 
   /* ---------- formatting ---------- */
   const fmtDur = s => {
@@ -184,6 +194,11 @@ const UA = (() => {
       ".ua-pager{display:flex;align-items:center;gap:12px;justify-content:center;margin:16px 0 4px;",
       "font-size:12.5px;color:var(--muted)}",
       ".ua-empty{padding:34px 20px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}",
+      // ---- the pages view ----
+      ".ua-pgbar{margin:14px 0 10px}",
+      ".ua-pgn{color:var(--faint);font-variant-numeric:tabular-nums;margin-left:3px}",
+      ".ua-pgt{display:block;font-weight:650;color:var(--ink)}",
+      ".ua-pgg{display:block;font-size:12px;color:var(--faint);margin-top:2px}",
       "@media(max-width:860px){.ua-card{grid-template-columns:1fr;gap:11px}.ua-right{text-align:left;flex-direction:row;gap:12px}}",
       // ---- DESIGN V2 ("Calm finance"): v2 light only, dark keeps everything above.
       // Flat 10px cards with no lift, sentence-case headers, nothing under 12px.
@@ -363,8 +378,81 @@ const UA = (() => {
     if (next) next.onclick = () => open(host, d.email, d.page + 1);
   }
 
+  /* ---------- render: pages ---------- */
+  const STATUS = {
+    none:     { say: "Not used", cls: "bad", ord: 0 },
+    light:    { say: "Light", cls: "warn", ord: 1 },
+    used:     { say: "Used", cls: "ok", ord: 2 },
+    retired:  { say: "Retired", cls: "mute", ord: 3 },
+    software: { say: "In the software", cls: "info", ord: 4 },
+  };
+  function pageRows() {
+    const use = {};
+    ((pdata && pdata.pages) || []).forEach(u => { use[u.page] = u; });
+    // the window in weeks: "all" runs from the first row recorded
+    const since = pdata && pdata.since ? asDate(pdata.since) : null;
+    const dayN = days === "all" ? (since ? Math.max(1, (Date.now() - since.getTime()) / 864e5) : 90) : Number(days);
+    const weeks = dayN / 7;
+    return PAGES.filter(p => !RETIRED.has(p.id) && !TAB_HOSTED.has(p.id)).map(p => {
+      const u = use[p.id] || {};
+      const grp = groupOf(p);
+      const opens = u.opens || 0;
+      const st = grp === "migrated" ? "software" : grp === "retired" ? "retired"
+        : opens === 0 ? "none" : opens < weeks ? "light" : "used";
+      return { id: p.id, title: titleOf(p.id) || p.title || p.id,
+        group: ((GROUPS.find(g => g.key === grp) || {}).title) || grp,
+        adminOnly: ADMIN_ONLY.has(p.id), st, opens, people: u.people || 0, active: u.active || 0,
+        last: u.last_at || null, mine: u.owner_opens || 0 };
+    }).sort((a, b) => STATUS[a.st].ord - STATUS[b.st].ord
+      || (a.st === "used" ? b.opens - a.opens : a.opens - b.opens) || a.title.localeCompare(b.title));
+  }
+
+  function renderPages(host) {
+    const rows = pageRows();
+    const n = k => rows.filter(r => r.st === k).length;
+    RSC.kpis(host.querySelector("#uaKpis"), [
+      { label: "Pages in the menu", value: RS.fmtN(n("none") + n("light") + n("used")),
+        sub: "for the people who hold them" },
+      { label: "Used", value: RS.fmtN(n("used")), sub: "weekly or more, by others", tone: "pos" },
+      { label: "Light", value: RS.fmtN(n("light")), sub: "less than once a week" },
+      { label: "Not used", value: RS.fmtN(n("none")), sub: "nobody but you opened it", tone: n("none") ? "neg" : undefined },
+      { label: "Retired / in the software", value: RS.fmtN(n("retired")) + " / " + RS.fmtN(n("software")),
+        sub: "owner-only groups" },
+    ]);
+    const body = host.querySelector("#uaBody");
+    if (pdata && pdata.ready === false) {
+      body.innerHTML = `<div class="panel ua-empty">The activity table isn't there yet; it fills from the next refresh.</div>`;
+      return;
+    }
+    const FILTERS = [["all", "All"], ["none", "Not used"], ["light", "Light"], ["used", "Used"],
+                     ["retired", "Retired"], ["software", "In the software"]];
+    const shown = pfilter === "all" ? rows : rows.filter(r => r.st === pfilter);
+    body.innerHTML = `<div class="rs-bar ua-pgbar"><div class="rs-seg" id="uaPf">${FILTERS.map(([v, l]) =>
+        `<button data-v="${v}"${v === pfilter ? ' class="on"' : ""}>${l} <span class="ua-pgn">${v === "all" ? rows.length : n(v)}</span></button>`).join("")}</div></div>
+      <div class="rs-tablewrap"><table class="rs-table">
+        <thead><tr><th>Page</th><th>Status</th><th class="num">Opened by others</th><th class="num">People</th>
+          <th class="num">Engaged</th><th class="nowrap">Last opened by others</th><th class="num">By you</th></tr></thead>
+        <tbody>${shown.map(r => `<tr>
+          <td><b class="ua-pgt">${RSC.esc(r.title)}</b><span class="ua-pgg">${RSC.esc(r.group)}${r.adminOnly ? " · admins only" : ""}</span></td>
+          <td><span class="rs-pill ${STATUS[r.st].cls}">${STATUS[r.st].say}</span></td>
+          <td class="num strong">${RS.fmtN(r.opens)}</td>
+          <td class="num">${r.people ? RS.fmtN(r.people) : "—"}</td>
+          <td class="num muted">${r.active ? fmtDur(r.active) : "—"}</td>
+          <td class="nowrap muted">${r.last ? ago(r.last) : "never"}</td>
+          <td class="num dim">${r.mine ? RS.fmtN(r.mine) : "—"}</td>
+        </tr>`).join("") || `<tr><td colspan="7" class="muted">No pages here.</td></tr>`}</tbody>
+      </table></div>`;
+    body.querySelector("#uaPf").onclick = ev => {
+      const b = ev.target.closest("button[data-v]");
+      if (!b) return;
+      pfilter = b.dataset.v;
+      renderPages(host);
+    };
+  }
+
   function paint(host) {
-    if (drill) renderDrill(host); else renderUsers(host);
+    if (view === "pages") renderPages(host);
+    else if (drill) renderDrill(host); else renderUsers(host);
   }
 
   async function open(host, email, page) {
@@ -387,8 +475,8 @@ const UA = (() => {
     const body = host.querySelector("#uaBody");
     body.innerHTML = RSC.loadingHtml("User Activity", "Loading activity…");
     try {
-      data = await load("days=" + encodeURIComponent(days));
-      drill = null;
+      if (view === "pages") pdata = await load("view=pages&days=" + encodeURIComponent(days));
+      else { data = await load("days=" + encodeURIComponent(days)); drill = null; }
       paint(host);
     } catch (e) {
       body.innerHTML = `<div class="panel ua-empty">Couldn't load the activity log: ${RSC.esc(String(e.message || e))}</div>`;
@@ -397,6 +485,7 @@ const UA = (() => {
 
   return { style, reload, paint, open,
            setDays(v) { days = v; }, days: () => days,
+           setView(v) { view = v; }, view: () => view,
            get drilled() { return drill; } };
 })();
 
@@ -415,13 +504,20 @@ registerPage({
     // above the data is How it's counted, word for word
     host.innerHTML = `<div class="ua-wrap">
       ${RSC.pageHeadHtml({ title: "User Activity", key: "admin-activity",
-        sub: "Who signed in, which reports they opened, and how much of that time they were actually working.",
+        sub: "Who signed in, which reports they opened and for how long, and how much each page is used.",
         how: "<h3>Two numbers, never one</h3><p><b>Open</b> is wall clock with the report on screen — "
           + "a tab left running counts. <b>Engaged</b> is the part of it the tab was visible "
           + "<i>and</i> being used. Judge by engaged; open is only there for the comparison.</p>"
+          + "<h3>Pages</h3><p><b>Opened by others</b> counts the sessions a page was opened in by everyone "
+          + "except Tornike, whose own opens are in <b>By you</b>. <b>Light</b> means opened by others less "
+          + "than once a week on average in the window; <b>Not used</b> means not at all. Retired pages sit in the "
+          + "owner-only sidebar group Retired (not used), and pages the software took over in Migrated to "
+          + "Software; one line in the shell brings either back. Recording began on 5 Sep 2026.</p>"
           + "<h3>What is stored</h3><p>Reports and time only: no filters, searches or records anyone "
           + "looked at are stored. History is kept for 12 months, then deleted.</p>" })}
       <div class="rs-bar">
+        <div class="rs-seg" id="uaView">${[["people", "People"], ["pages", "Pages"]].map(([v, l]) =>
+          `<button data-v="${v}"${v === UA.view() ? ' class="on"' : ""}>${l}</button>`).join("")}</div>
         <div class="rs-seg" id="uaWin">${WINDOWS.map(([v, l]) =>
           `<button data-v="${v}"${v === UA.days() ? ' class="on"' : ""}>${l}</button>`).join("")}</div>
         <span class="rs-spacer"></span>
@@ -435,6 +531,13 @@ registerPage({
       if (!b) return;
       host.querySelectorAll("#uaWin button").forEach(x => x.classList.toggle("on", x === b));
       UA.setDays(b.dataset.v);
+      UA.reload(host);
+    };
+    host.querySelector("#uaView").onclick = ev => {
+      const b = ev.target.closest("button[data-v]");
+      if (!b) return;
+      host.querySelectorAll("#uaView button").forEach(x => x.classList.toggle("on", x === b));
+      UA.setView(b.dataset.v);
       UA.reload(host);
     };
     host.querySelector("#uaReload").onclick = () => UA.reload(host);
