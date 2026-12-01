@@ -55,6 +55,7 @@
       "Fill Spend", "Occasional", "Crew Pay", "Spend Now", "Plan Spend", "Delta Mid", "Profit Change", "Floor Cost", "ROAS", "POAS", "G Pool", "G Pool SE",
       "G Cells", "Update Date"] },
   };
+  DS.ap_kpi = { table: "mart_adplan_kpi", cols: ["Company", "Month", "Kpi", "Kind", "Value", "Partial", "Basis", "Update Date"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
   const DEC = {
@@ -66,7 +67,7 @@
   const POOLS = ["NJ + NY", "PA + DE + MD", "CT + MA + RI"];
   const POOL_STATES = { "NJ + NY": ["NJ", "NY"], "PA + DE + MD": ["PA", "DE", "MD", "VA"], "CT + MA + RI": ["CT", "MA"] };
   const YEAR = { ok: "read", confounded: "can't be read", none: "no comparison" };
-  const S = { data: null, open: null, charts: [] };
+  const S = { data: null, open: null, charts: [], kpi: null, month: null, review: null, reviewErr: null, calc: null, edit: null };
 
   const HOW = "<p><b>The question, per channel and state:</b> does the next dollar bring a booking worth more than it costs? "
     + "A booking <b>earns</b> its jobs' winter profit (the closing sheet's “Profit per Job”: the bill less that job's own crew, truck and "
@@ -498,6 +499,304 @@
       + "data is loaded.</div>";
   }
 
+  /* ================================================================ Giga's monthly review (ZTZ-202, 1 Dec 2026)
+     Giga's ChatGPT plan grown into this page at Tornike's pick ("ad spend plan is same as whta giga did - but a little
+     enhanced"; one page): one scorecard per department (previous, actual, goal, next goal), each source planned vs
+     actual, a what-if calculator on our measured numbers with his budget x booking-rate table redrawn, and each
+     department's top-5 projects. Goals and projects are typed by anyone who can see the page (/api/_adreview,
+     bridge/ad_review.py, every change logged); next month's goals are suggested from our plans (mart_adplan_kpi rows
+     of Kind 'suggest'). */
+  const KPI = [
+    ["spend", "Marketing", "Ad spend", "$", -1], ["leads", "Marketing", "Leads", "n", 1], ["cpl", "Marketing", "Cost per lead", "$", -1],
+    ["cpb", "Marketing", "Cost per booking", "$", -1], ["roas", "Marketing", "Billed per $1", "x", 1], ["poas", "Marketing", "Profit per $1", "x", 1],
+    ["reps", "Sales", "Salespeople (30+ leads)", "n", 0], ["leads_per_rep", "Sales", "Leads per salesperson", "n", 0],
+    ["desk_load", "Sales", "Sales desk load", "%", 0], ["booking_rate", "Sales", "Booking rate", "%", 1], ["bookings", "Sales", "Bookings", "n", 1],
+    ["booked_estimate", "Sales", "Booked estimate value", "$", 1], ["jobs", "Dispatch", "Jobs", "n", 1], ["crew_days", "Dispatch", "Crew-days used", "n", 1],
+    ["foremen", "Dispatch", "Foremen working (8+ days)", "n", 0], ["crews_needed", "Dispatch", "Crews needed", "n", 0],
+    ["utilization", "Dispatch", "Crew utilization", "%", 1], ["days_per_week", "Dispatch", "Days a week per foreman", "n", 1],
+    ["revenue", "Finance", "Revenue", "$", 1], ["bill_per_job", "Finance", "Bill per job", "$", 1], ["margin", "Finance", "Margin before ads", "%", 1],
+    ["profit_before_ads", "Finance", "Profit before ads", "$", 1], ["fixed_costs", "Finance", "Fixed costs", "$", -1],
+    ["profit_after", "Finance", "Profit after ads and fixed costs", "$", 1], ["reviews_google", "Reputation", "Google reviews", "n", 1],
+    ["reviews_total", "Reputation", "Reviews, all tracked platforms", "n", 1],
+  ].map(([k, dept, label, unit, good]) => ({ k, dept, label, unit, good }));
+  const SC_DEPTS = ["Marketing", "Sales", "Dispatch", "Finance", "Reputation"];
+  const PJ_DEPTS = ["Marketing", "Sales", "Dispatch", "Finance", "HR", "Customer service", "IT"];
+  const DESK_ROOM = 270;
+  const addM = (m, n) => { if (!m) return ""; const [y, mo] = m.split("-").map(Number); const k = y * 12 + mo - 1 + n; return Math.floor(k / 12) + "-" + String(k % 12 + 1).padStart(2, "0"); };
+  const daysIn = m => { const [y, mo] = m.split("-").map(Number); return new Date(Date.UTC(y, mo, 0)).getUTCDate(); };
+  const fmtK = (u, v, k) => v == null || !isFinite(v) ? "—" : u === "$" ? moneyK(v) : u === "%" ? pct1(v) : u === "x" ? x1(v)
+    : (k === "crews_needed" || k === "days_per_week" ? (Math.round(v * 10) / 10).toFixed(1) : n1(v));
+  const toInput = (u, v) => v == null || !isFinite(v) ? "" : u === "%" ? String(Math.round(v * 1000) / 10) : u === "$" || Math.abs(v) >= 100 ? String(Math.round(v))
+    : String(Math.round(v * 10) / 10);
+  const fromInput = (u, s) => { const t = String(s == null ? "" : s).replace(/[$,%×x\s]/g, ""); if (!t) return null; const f = Number(t); return isFinite(f) ? (u === "%" ? f / 100 : f) : NaN; };
+
+  function kpiIndex(rows) {
+    const out = {};
+    (rows || []).forEach(r => {
+      const x = out[r.Month] = out[r.Month] || { actual: {}, suggest: {}, partial: 0 };
+      x[r.Kind === "suggest" ? "suggest" : "actual"][r.Kpi] = { v: num(r.Value), basis: r.Basis || null };
+      if (r.Kind !== "suggest" && num(r.Partial)) x.partial = 1;
+    });
+    return out;
+  }
+  const reviewMonths = () => Object.keys(S.kpi || {}).filter(m => Object.keys(S.kpi[m].actual).length).sort();
+  function defaultMonth() { const ks = reviewMonths(); const full = ks.filter(m => !S.kpi[m].partial); return full[full.length - 1] || ks[ks.length - 1] || null; }
+  const goalOf = (m, k) => (((S.review || {}).goals || {})[m] || {})[k] || null;
+
+  async function reviewApi(qs, body) {
+    const opt = { headers: { "Authorization": "Bearer " + ZTZ.getToken() } };
+    if (body) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    const r = await fetch(ZTZ.API + "/api/_adreview" + (qs || ""), opt);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error || ("HTTP " + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  async function loadReview() {
+    if (!S.month) { S.review = { ready: false, goals: {}, projects: [] }; return; }
+    try { S.review = await reviewApi("?month=" + S.month); S.reviewErr = null; }
+    catch (e) { S.review = { ready: false, goals: {}, projects: [] }; S.reviewErr = e.message; }
+  }
+
+  function navHtml() {
+    const go = ["The answer", "Monthly review", "Where to move money", "Sources", "What if", "Areas", "By state", "Channels", "Top 5 projects"];
+    return '<nav class="asp-nav" aria-label="Sections">' + go.map(g => '<button class="asp-navb" data-go="' + esc(g) + '">' + esc(g) + "</button>").join("") + "</nav>";
+  }
+
+  function goalCell(m, x, g, sug) {
+    const ready = S.review && S.review.ready;
+    const val = g && g.value != null ? toInput(x.unit, num(g.value)) : "";
+    const ph = sug && sug.v != null ? toInput(x.unit, sug.v) : "";
+    const tip = g ? "Set by " + (g.by || "someone") + ", " + String(g.at || "").slice(0, 16).replace("T", " ") + " UTC"
+      : (sug && sug.basis ? "Suggested from " + sug.basis : "Type a goal");
+    return (x.unit === "$" ? '<span class="asp-unit">$</span>' : "")
+      + '<input class="asp-goal" data-m="' + esc(m) + '" data-k="' + esc(x.k) + '" data-u="' + esc(x.unit) + '" inputmode="decimal" value="' + esc(val)
+      + '" placeholder="' + esc(ph) + '" title="' + esc(tip) + '" aria-label="' + esc(x.label + " goal, " + monthName(m)) + '"' + (ready ? "" : " disabled") + ">"
+      + (x.unit === "%" ? '<span class="asp-unit">%</span>' : x.unit === "x" ? '<span class="asp-unit">×</span>' : "")
+      + (!g && ph && ready ? '<button class="asp-use" data-m="' + esc(m) + '" data-k="' + esc(x.k) + '" data-v="' + esc(String(sug.v)) + '" title="' + esc(tip) + '">use</button>' : "");
+  }
+
+  function reviewHtml() {
+    const M = S.month;
+    if (!M) return "";
+    const P = addM(M, -1), N = addM(M, 1), I = S.kpi || {};
+    const cur = I[M] || { actual: {}, suggest: {} }, prev = I[P] || { actual: {} }, nxt = I[N] || { suggest: {} };
+    const months = reviewMonths(), i = months.indexOf(M);
+    const btn = (m, lab) => '<button class="asp-btn" data-mon="' + esc(m || "") + '"' + (m ? "" : " disabled") + ">" + lab + "</button>";
+    const nav = '<div class="asp-mnav">' + btn(months[i - 1], "‹ " + esc(monthName(months[i - 1]))) + "<b>" + esc(monthName(M)) + (cur.partial ? " (so far)" : "") + "</b>"
+      + btn(months[i + 1], esc(monthName(months[i + 1])) + " ›") + "</div>";
+    const dept = d => {
+      const rows = KPI.filter(x => x.dept === d).map(x => {
+        const a = cur.actual[x.k] || {}, pv = (prev.actual[x.k] || {}).v, g = goalOf(M, x.k), gn = goalOf(N, x.k);
+        const gv = g && g.value != null ? num(g.value) : null;
+        const cmp = gv != null && a.v != null && x.good ? ((a.v - gv) * x.good >= 0 ? "asp-up" : "asp-down") : "";
+        return "<tr><td>" + esc(x.label) + (a.basis ? ' <span class="asp-star" title="' + esc(a.basis) + '">*</span>' : "") + "</td>"
+          + '<td class="num asp-faint">' + fmtK(x.unit, pv, x.k) + '</td><td class="num ' + cmp + '"><b>' + fmtK(x.unit, a.v, x.k) + "</b></td>"
+          + '<td class="num asp-gc2">' + goalCell(M, x, g, cur.suggest[x.k]) + '</td><td class="num asp-gc2">' + goalCell(N, x, gn, nxt.suggest[x.k]) + "</td></tr>";
+      }).join("");
+      return '<section class="asp-sc"><h3>' + esc(d) + '</h3><div class="asp-scroll"><table class="asp-t asp-sct"><thead><tr><th>KPI</th><th class="num">' + esc(monthName(P))
+        + '</th><th class="num">' + esc(monthName(M)) + '</th><th class="num">Goal</th><th class="num">Next goal</th></tr></thead><tbody>' + rows + "</tbody></table></div></section>";
+    };
+    const note = !(S.review && S.review.ready) ? '<p class="asp-warn2">Goals can be typed once the review\'s tables are set up' + (S.reviewErr ? " (" + esc(S.reviewErr) + ")" : "") + ".</p>" : "";
+    return '<h2 class="asp-h2">Monthly review</h2>'
+      + '<p class="asp-lead">Giga\'s scorecard: every department\'s numbers for the month, the one before, and the goals. <b>Goal</b> is what was set for this month; '
+      + "<b>next goal</b> is for " + esc(monthName(N)) + ". Grey numbers in an empty goal box are suggested from our plans (the Ad Spend Plan, the crew floor); "
+      + "type over them or press <b>use</b>. Anyone who can see this page can set goals; every change is logged. A <b>*</b> marks a number with a note (hover it).</p>"
+      + nav + note + '<div class="asp-scg">' + SC_DEPTS.map(dept).join("") + "</div>"
+      + '<p class="asp-note">Fixed costs come from the Fixed Costs register (from November 2026), less its Marketing card, which is the ad spend counted above. '
+      + "Fuel, truck rentals and tolls in it may also sit in jobs' own costs, so profit after fixed costs is a floor. Crew working days are Giga's: 26 a month Apr–Oct, 20 off season. "
+      + "The sales desk's room is about " + DESK_ROOM + " leads a rep. Booking rate is bookings among the month's leads, so the latest month rises as late leads book.</p>";
+  }
+
+  function sourcesHtml() {
+    const M = S.month;
+    if (!M) return "";
+    const N = addM(M, 1), I = S.kpi || {};
+    const sM = (I[M] || {}).suggest || {}, sN = (I[N] || {}).suggest || {};
+    const rows = S.data.ch.map(r => {
+      const f = r.Family, key = "spend:" + f, x = { k: key, unit: "$", label: f + " planned spend" };
+      const mo = (S.data.mo[f] || []).find(z => z.Month === M) || {};
+      const g = goalOf(M, key), gn = goalOf(N, key), sp = num(mo.Spend), b = num(mo.Bookings), l = num(mo.Leads);
+      if (!sp && !b && !g && !gn && !(sN[key] && sN[key].v)) return "";
+      const gv = g && g.value != null ? num(g.value) : null;
+      const vs = gv && sp != null ? (sp / gv - 1) : null;
+      return "<tr><td><b>" + esc(f) + '</b></td><td class="num asp-gc2">' + goalCell(M, x, g, sM[key]) + '</td><td class="num">' + money(sp)
+        + '</td><td class="num ' + (vs != null && vs > 0.05 ? "asp-down" : "") + '">' + (vs == null ? "—" : (vs >= 0 ? "+" : "−") + Math.round(Math.abs(100 * vs)) + "%")
+        + '</td><td class="num">' + n1(l) + '</td><td class="num">' + n1(b) + '</td><td class="num">' + (b && sp ? money(sp / b) : "—")
+        + '</td><td class="num asp-gc2">' + goalCell(N, x, gn, sN[key]) + "</td></tr>";
+    }).join("");
+    return '<h2 class="asp-h2">Sources</h2>'
+      + '<p class="asp-lead">Each source planned against what it spent and brought in ' + esc(monthName(M)) + ". The plan for " + esc(monthName(N))
+      + " is suggested from the Ad Spend Plan above; type over it to set it. Invoice-paid channels (Yelp, Angi, Thumbtack and others) show $0 until their invoice is entered.</p>"
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t"><thead><tr><th>Source</th><th class="num">Planned</th><th class="num">Spent</th><th class="num">vs plan</th>'
+      + '<th class="num">Leads</th><th class="num">Bookings</th><th class="num">Cost per booking</th><th class="num">Plan · ' + esc(monthName(N)) + "</th></tr></thead><tbody>"
+      + rows + "</tbody></table></div></div>";
+  }
+
+  /* ---------------------------------------------------------------- the what-if calculator */
+  function curveAt(cv, m) {
+    if (!cv || !cv.length) return 0;
+    const pts = cv.slice().sort((a, b) => num(a.Multiple) - num(b.Multiple));
+    const x = Math.max(num(pts[0].Multiple), Math.min(num(pts[pts.length - 1].Multiple), m));
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], xa = num(a.Multiple), xb = num(b.Multiple);
+      if (x <= xb) return num(a["Book Mid"]) + (num(b["Book Mid"]) - num(a["Book Mid"])) * (x - xa) / ((xb - xa) || 1);
+    }
+    return num(pts[pts.length - 1]["Book Mid"]);
+  }
+  function calcBase() {
+    const a = (((S.kpi || {})[S.month]) || {}).actual || {}, g = k => (a[k] || {}).v;
+    return { leads: g("leads") || 0, rate: g("booking_rate") || 0, bookings: g("bookings") || 0, jobs: g("jobs") || 0, bill: g("bill_per_job") || 0,
+      margin: g("margin") || 0, spend: g("spend") || 0, fixed: g("fixed_costs") || 0, crewDays: g("crew_days") || 0, foremen: g("foremen") || 0,
+      reps: g("reps") || 0, month: S.month };
+  }
+  function simulate(b, c) {
+    const mult = Math.max(0, 1 + c.budget / 100);
+    let dAds = 0;
+    S.data.ch.forEach(r => { if (r.Kind !== "mail" && !/not an ad/.test(r.Reason || "")) dAds += curveAt(S.data.cv[r.Family], mult) - curveAt(S.data.cv[r.Family], 1); });
+    const leads = b.leads + (b.rate ? dAds / b.rate : 0);
+    const bookings = Math.max(0, b.bookings + dAds + (c.rate / 100) * leads + b.bookings * (c.price / 10) * (c.resp / 100));
+    const jobs = bookings * (b.bookings ? b.jobs / b.bookings : 1);
+    const ppj = b.bill * b.margin + b.bill * c.price / 100;
+    const spend = b.spend * mult;
+    const crewDays = jobs * (b.jobs ? b.crewDays / b.jobs : 0.88);
+    return { leads, bookings, jobs, spend, revenue: jobs * b.bill * (1 + c.price / 100), profit: jobs * ppj - spend - b.fixed,
+      dpw: c.foremen ? crewDays / c.foremen / (daysIn(b.month) / 7) : null, desk: c.reps ? leads / (c.reps * DESK_ROOM) : null };
+  }
+  function whatifHtml() {
+    if (!S.month) return "";
+    const b = calcBase();
+    if (!b.jobs) return "";
+    const c = S.calc = Object.assign({ budget: 0, rate: 0, price: 0, resp: 0, foremen: b.foremen, reps: b.reps }, S.calc && S.calc.month === S.month ? S.calc : {}, { month: S.month });
+    const sl = (k, lab, min, max, step, unit) => '<label class="asp-wi-in"><span>' + esc(lab) + ' <b data-out="' + k + '">' + (c[k] > 0 && unit !== "" ? "+" : "") + c[k] + unit + "</b></span>"
+      + '<input type="range" data-calc="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + c[k] + '" aria-label="' + esc(lab) + '"></label>';
+    const nb = (k, lab) => '<label class="asp-wi-in"><span>' + esc(lab) + '</span><input class="asp-goal" type="number" min="1" max="60" data-calc="' + k + '" value="' + c[k] + '" aria-label="' + esc(lab) + '"></label>';
+    return '<h2 class="asp-h2">What if</h2>'
+      + '<p class="asp-lead">Giga\'s calculator, on our measured numbers. It starts from ' + esc(monthName(S.month)) + "'s actuals. The ad budget moves bookings along each channel's measured curve "
+      + "(the next booking costs more than the average, and Google's response is a range), not at today's average cost. The booking rate adds points on the month's leads. "
+      + "Price changes the bill and the profit per job. How bookings answer price is your assumption: last winter about 38% more per job cost no volume, "
+      + "but this November's 37% came with 27% fewer jobs.</p>"
+      + '<div class="asp-wi"><div class="asp-wi-ctl">' + sl("budget", "Ad budget", -50, 100, 5, "%") + sl("rate", "Booking rate, points", -5, 5, 0.5, " pts")
+      + sl("price", "Price per job", -20, 20, 1, "%") + sl("resp", "Bookings for each +10% price", -30, 10, 1, "%")
+      + nb("foremen", "Foremen") + nb("reps", "Salespeople") + '</div><div class="asp-wi-out" id="apWiOut">' + whatifOut() + "</div></div>"
+      + '<h3 class="asp-h3">Giga\'s budget × booking-rate table, on our numbers</h3>'
+      + '<p class="asp-note">Each cell is profit after ads and fixed costs for ' + esc(monthName(S.month)) + ", with the change against today, and the crews' days a week (the floor is 3). "
+      + "His version assumed every extra dollar buys bookings at today's average cost; this one uses what the next booking really costs.</p>"
+      + '<div class="asp-scroll" id="apWiMx">' + matrixHtml() + "</div>";
+  }
+  function whatifOut() {
+    const b = calcBase(), c = S.calc, base = simulate(b, Object.assign({}, c, { budget: 0, rate: 0, price: 0 })), r = simulate(b, c);
+    const tile = (lab, v, sub) => '<div class="asp-wi-t"><div class="asp-faint">' + esc(lab) + '</div><div class="asp-wi-v">' + v + '</div><div class="asp-faint">' + sub + "</div></div>";
+    const dd = (a, z) => (a - z >= 0 ? "+" : "−") + n1(Math.abs(a - z));
+    return tile("Bookings a month", n1(r.bookings), dd(r.bookings, base.bookings) + " against today")
+      + tile("Jobs a month", n1(r.jobs), dd(r.jobs, base.jobs) + " against today")
+      + tile("Crew days a week, per foreman", r.dpw == null ? "—" : (Math.round(r.dpw * 10) / 10).toFixed(1), "the floor is 3")
+      + tile("Sales desk load", r.desk == null ? "—" : pct(r.desk), n1(r.leads) + " leads for " + n1(c.reps) + " reps")
+      + tile("Ad spend", moneyK(r.spend), signedK(r.spend - base.spend) + " against today")
+      + tile("Profit after ads and fixed costs", moneyK(r.profit), signedK(r.profit - base.profit) + " against today");
+  }
+  function matrixHtml() {
+    const b = calcBase(), c = S.calc, base = simulate(b, Object.assign({}, c, { budget: 0, rate: 0 }));
+    const cols = [-30, 0, 30, 60], rowsR = [-2, 0, 2, 4];
+    const head = '<table class="asp-t asp-mx"><thead><tr><th>Booking rate</th>' + cols.map(x => '<th class="num">Budget ' + (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x) + "%</th>").join("") + "</tr></thead><tbody>";
+    const body = rowsR.map(rr => "<tr><th>" + (rr > 0 ? "+" : rr < 0 ? "−" : "") + Math.abs(rr) + " pts</th>" + cols.map(bb => {
+      const r = simulate(b, Object.assign({}, c, { budget: bb, rate: rr }));
+      const on = bb === c.budget && rr === c.rate;
+      return '<td class="num' + (on ? " asp-mx-on" : "") + '"><b>' + moneyK(r.profit) + '</b> <span class="' + (r.profit >= base.profit ? "asp-up" : "asp-down") + '">' + signedK(r.profit - base.profit)
+        + '</span><div class="asp-faint">' + (r.dpw == null ? "—" : (Math.round(r.dpw * 10) / 10).toFixed(1)) + " days a week</div></td>";
+    }).join("") + "</tr>").join("");
+    return head + body + "</tbody></table>";
+  }
+
+  /* ---------------------------------------------------------------- the top-5 projects */
+  function projectsHtml() {
+    const M = S.month;
+    if (!M) return "";
+    const ready = S.review && S.review.ready, ps = ((S.review || {}).projects || []).filter(p => p.m === M), E = S.edit;
+    const form = (dept, kind, p) => {
+      const v = k => esc(p && p[k] != null ? String(p[k]).slice(0, k === "deadline" ? 10 : 300) : "");
+      const f = (k, lab, type) => '<label><span>' + esc(lab) + '</span><input class="asp-pjin" data-f="' + k + '" type="' + (type || "text") + '" value="' + v(k) + '"></label>';
+      return '<div class="asp-pjf" data-dept="' + esc(dept) + '" data-kind="' + kind + '" data-id="' + (p && p.id ? p.id : "") + '">'
+        + f("rank", "No. (1–5)", "number") + f("title", "Project")
+        + (kind === "done" ? f("planned", "Planned result") + f("result", "Actual result") + f("impact", "Business impact")
+          : f("planned", "Expected result / KPI") + f("owner", "Responsible person") + f("deadline", "Deadline", "date"))
+        + '<div class="asp-pjb"><button class="asp-btn asp-pj-save">Save</button><button class="asp-btn asp-pj-cancel">Cancel</button>'
+        + (p && p.id ? '<button class="asp-btn asp-pj-del">Remove</button>' : "") + "</div></div>";
+    };
+    const list = (dept, kind) => {
+      const items = ps.filter(p => p.dept === dept && p.kind === kind).sort((a, b) => num(a.rank) - num(b.rank));
+      const rows = items.map(p => (E && E.id === p.id) ? form(dept, kind, p)
+        : '<div class="asp-pjr" data-id="' + p.id + '" tabindex="0" role="button" aria-label="Edit ' + esc(p.title) + '"><b>' + esc(p.rank) + ". " + esc(p.title) + "</b>"
+          + '<div class="asp-faint">' + esc(kind === "done" ? [p.planned && "planned: " + p.planned, p.result && "actual: " + p.result, p.impact && "impact: " + p.impact].filter(Boolean).join(" · ")
+            : [p.planned, p.owner && "owner: " + p.owner, p.deadline && "by " + String(p.deadline).slice(0, 10)].filter(Boolean).join(" · ")) + "</div></div>").join("");
+      const adding = E && !E.id && E.dept === dept && E.kind === kind;
+      return '<div class="asp-pjl"><div class="asp-pjh">' + (kind === "done" ? "Done in " + esc(monthName(M)) : "Next: " + esc(monthName(addM(M, 1)))) + "</div>"
+        + (rows || (adding ? "" : '<div class="asp-faint">None yet.</div>')) + (adding ? form(dept, kind, null)
+          : (ready && items.length < 5 ? '<button class="asp-btn asp-pj-add" data-dept="' + esc(dept) + '" data-kind="' + kind + '">+ Add</button>' : "")) + "</div>";
+    };
+    return '<h2 class="asp-h2">Top 5 projects</h2>'
+      + '<p class="asp-lead">Each department\'s five projects done in ' + esc(monthName(M)) + " and five for next month, for the monthly meeting. "
+      + "At the meeting each department answers the same five questions: what was the goal, what did we do, why the gap, what to raise, cut or hold, and the next goal. "
+      + "Click a project to edit it.</p>"
+      + (ready ? "" : '<p class="asp-warn2">Projects can be added once the review\'s tables are set up.</p>')
+      + '<div class="asp-pj">' + PJ_DEPTS.map(d => '<section class="asp-pjc"><h3>' + esc(d) + "</h3>" + list(d, "done") + list(d, "next") + "</section>").join("") + "</div>";
+  }
+
+  function bindReview(host) {
+    const keep = () => { const y = window.scrollY; paint(host); window.scrollTo(0, y); };
+    host.querySelectorAll(".asp-navb").forEach(b => b.onclick = () => {
+      const h = [...host.querySelectorAll(".asp-h2")].find(x => x.textContent.trim().indexOf(b.getAttribute("data-go")) === 0 || (b.getAttribute("data-go") === "Areas" && /^Areas/.test(x.textContent)));
+      if (h) h.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+    host.querySelectorAll(".asp-btn[data-mon]").forEach(b => b.onclick = async () => {
+      const m = b.getAttribute("data-mon");
+      if (!m) return;
+      S.month = m; S.edit = null; S.calc = null;
+      await loadReview(); keep();
+    });
+    const saveGoal = async (m, k, v) => {
+      try { await reviewApi("", { action: "goal", month: m, kpi: k, value: v }); await loadReview(); keep(); }
+      catch (e) { alert("The goal wasn't saved: " + e.message); }
+    };
+    host.querySelectorAll("input.asp-goal[data-k]").forEach(inp => inp.onchange = () => {
+      const u = inp.getAttribute("data-u"), v = fromInput(u, inp.value);
+      if (v !== null && isNaN(v)) { inp.setCustomValidity("Type a number"); inp.reportValidity(); return; }
+      inp.setCustomValidity("");
+      saveGoal(inp.getAttribute("data-m"), inp.getAttribute("data-k"), v);
+    });
+    host.querySelectorAll(".asp-use").forEach(b => b.onclick = () => saveGoal(b.getAttribute("data-m"), b.getAttribute("data-k"), Number(b.getAttribute("data-v"))));
+    host.querySelectorAll("[data-calc]").forEach(inp => inp.oninput = () => {
+      const k = inp.getAttribute("data-calc");
+      S.calc[k] = Number(inp.value);
+      const o = host.querySelector('[data-out="' + k + '"]');
+      if (o) o.textContent = (S.calc[k] > 0 ? "+" : "") + S.calc[k] + (k === "rate" ? " pts" : "%");
+      const w = host.querySelector("#apWiOut"), mx = host.querySelector("#apWiMx");
+      if (w) w.innerHTML = whatifOut();
+      if (mx) mx.innerHTML = matrixHtml();
+    });
+    host.querySelectorAll(".asp-pj-add").forEach(b => b.onclick = () => { S.edit = { dept: b.getAttribute("data-dept"), kind: b.getAttribute("data-kind") }; keep(); });
+    host.querySelectorAll(".asp-pjr").forEach(r => {
+      const go = () => { if (!(S.review && S.review.ready)) return; S.edit = { id: Number(r.getAttribute("data-id")) }; keep(); };
+      r.onclick = go;
+      r.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } };
+    });
+    host.querySelectorAll(".asp-pjf").forEach(f => {
+      const val = k => { const i = f.querySelector('[data-f="' + k + '"]'); return i ? i.value : null; };
+      f.querySelector(".asp-pj-cancel").onclick = () => { S.edit = null; keep(); };
+      f.querySelector(".asp-pj-save").onclick = async () => {
+        const body = { action: "project", month: S.month, dept: f.getAttribute("data-dept"), kind: f.getAttribute("data-kind"), rank: val("rank"), title: val("title"),
+          planned: val("planned"), result: val("result"), impact: val("impact"), owner: val("owner"), deadline: val("deadline") };
+        if (f.getAttribute("data-id")) body.id = Number(f.getAttribute("data-id"));
+        try { await reviewApi("", body); S.edit = null; await loadReview(); keep(); } catch (e) { alert("The project wasn't saved: " + e.message); }
+      };
+      const del = f.querySelector(".asp-pj-del");
+      if (del) del.onclick = async () => {
+        if (!confirm("Remove this project?")) return;
+        try { await reviewApi("", { action: "project_remove", id: Number(f.getAttribute("data-id")) }); S.edit = null; await loadReview(); keep(); }
+        catch (e) { alert("The project wasn't removed: " + e.message); }
+      };
+    });
+  }
+
   function openChannel(host, fam, scroll) {
     S.open = S.open === fam && !scroll ? null : fam;
     try { S.open ? sessionStorage.setItem(LS, S.open) : sessionStorage.removeItem(LS); } catch (e) { /* none */ }
@@ -507,7 +806,8 @@
 
   function paint(host) {
     const d = S.data;
-    host.innerHTML = '<div class="asp">' + head() + provisionalHtml(d.cap) + answerHtml(d) + movesHtml(d) + poolsHtml(d) + gridHtml(d) + tableHtml(d.ch)
+    host.innerHTML = '<div class="asp">' + head() + provisionalHtml(d.cap) + navHtml() + answerHtml(d) + reviewHtml() + movesHtml(d) + sourcesHtml() + whatifHtml()
+      + poolsHtml(d) + gridHtml(d) + tableHtml(d.ch) + projectsHtml()
       + '<p class="asp-foot">Built ' + esc(String((d.ch[0] || {})["Update Date"] || "").slice(0, 16)) + " UTC with the hourly data run · a recommendation for marketing; nothing here changes an ad account.</p></div>";
     const bind = (sel, scroll) => host.querySelectorAll(sel).forEach(tr => {
       const go = () => openChannel(host, tr.getAttribute("data-fam"), scroll);
@@ -516,6 +816,7 @@
     });
     bind("tr.asp-row", false);
     bind("tr.asp-mv", true);
+    bindReview(host);
     if (S.open) {
       const r = d.ch.find(x => x.Family === S.open);
       const box = host.querySelector("#apDetail");
@@ -532,8 +833,13 @@
       try { S.open = sessionStorage.getItem(LS) || null; } catch (e) { S.open = null; }
       host.innerHTML = RSC.loadingHtml("Ad Spend Plan", "Reading each channel and state…");
       try {
-        const [ch, st, mo, cv, cap] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap"].map(k => RS.load(k)));
+        // the monthly review's table is optional: until it is built the rest of the page still loads
+        const [ch, st, mo, cv, cap, kpi] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi"]
+          .map(k => k === "ap_kpi" ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
+        S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
+        if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
+        await loadReview();
       } catch (e) {
         RSC.failed(host, { title: "The Ad Spend Plan couldn't load", error: String(e && e.message || e), onRetry: () => this.render(host) });
         return;
@@ -621,7 +927,50 @@
       ".asp-mini th{background:none;border-bottom:1px solid var(--line-2);text-transform:none;letter-spacing:0;font-size:13px;color:var(--muted);white-space:normal}",
       ".asp-mini td{font-size:13.5px}",
       ".asp-foot{color:var(--faint);font-size:12.5px;margin:12px 0 0}",
-      "@media (max-width:1100px){.asp-pools{grid-template-columns:1fr}}",
+      ".asp-nav{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 2px}",
+      ".asp-navb{font-size:13px;font-weight:700;padding:5px 11px;border-radius:999px;border:1px solid var(--line-2);background:var(--panel);color:var(--ink);cursor:pointer}",
+      ".asp-navb:hover{border-color:var(--brand)}",
+      ".asp-h3{font-size:15px;margin:18px 0 6px;color:var(--ink)}",
+      ".asp-mnav{display:flex;align-items:center;gap:12px;margin:4px 0 12px}",
+      ".asp-mnav b{font-size:16px;color:var(--ink)}",
+      ".asp-btn{font-size:13px;font-weight:700;padding:5px 12px;border-radius:8px;border:1px solid var(--line-2);background:var(--panel);color:var(--ink);cursor:pointer}",
+      ".asp-btn:hover:not(:disabled){border-color:var(--brand)}",
+      ".asp-btn:disabled{opacity:.45;cursor:default}",
+      ".asp-warn2{margin:6px 0 10px;padding:8px 12px;border-radius:8px;background:var(--warn-bg);color:var(--ink);font-size:13.5px}",
+      ".asp-scg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}",
+      ".asp-sc{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;min-width:0}",
+      ".asp-sc h3,.asp-pjc h3{margin:0 0 8px;font-size:15px;color:var(--ink)}",
+      ".asp-sct td,.asp-sct th{padding:7px 8px}",
+      ".asp-gc2{white-space:nowrap}",
+      ".asp-goal{width:86px;font-size:13px;padding:4px 6px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel);color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}",
+      ".asp-goal::placeholder{color:var(--faint)}",
+      ".asp-goal:disabled{background:var(--panel-2)}",
+      ".asp-unit{color:var(--faint);font-size:12px;margin:0 2px}",
+      ".asp-use{font-size:12px;font-weight:700;padding:2px 7px;margin-left:4px;border-radius:6px;border:1px solid var(--line-2);background:var(--panel-2);color:var(--muted);cursor:pointer}",
+      ".asp-star{color:var(--warn);font-weight:800;cursor:help}",
+      ".asp-wi{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px;background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:14px 16px}",
+      ".asp-wi-ctl{display:grid;gap:10px;align-content:start}",
+      ".asp-wi-in{display:grid;gap:4px;font-size:13.5px;color:var(--muted)}",
+      ".asp-wi-in b{color:var(--ink)}",
+      ".asp-wi-in input[type=range]{width:100%}",
+      ".asp-wi-out{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-content:start}",
+      ".asp-wi-t{background:var(--panel-2);border-radius:10px;padding:10px 12px}",
+      ".asp-wi-v{font-size:20px;font-weight:800;color:var(--ink);margin:2px 0}",
+      ".asp-mx td,.asp-mx th{padding:8px 10px}",
+      ".asp-mx tbody th{background:none;border-bottom:1px solid var(--line-2);font-size:13px}",
+      ".asp-mx td.asp-mx-on{background:color-mix(in srgb,var(--brand) 12%,var(--panel));box-shadow:inset 0 0 0 2px var(--brand)}",
+      ".asp-pj{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}",
+      ".asp-pjc{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;min-width:0}",
+      ".asp-pjl{margin-top:8px}",
+      ".asp-pjh{font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}",
+      ".asp-pjr{padding:6px 8px;border-radius:8px;cursor:pointer;font-size:13.5px;color:var(--ink)}",
+      ".asp-pjr:hover,.asp-pjr:focus-visible{background:var(--panel-2);outline:none}",
+      ".asp-pjf{display:grid;gap:6px;padding:8px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel-2);margin:4px 0}",
+      ".asp-pjf label{display:grid;gap:2px;font-size:12.5px;color:var(--muted)}",
+      ".asp-pjin{font-size:13.5px;padding:5px 7px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel);color:var(--ink)}",
+      ".asp-pjb{display:flex;gap:6px;flex-wrap:wrap}",
+      ".asp-pj-add{margin-top:4px}",
+      "@media (max-width:1100px){.asp-pools{grid-template-columns:1fr}.asp-scg{grid-template-columns:1fr}.asp-wi{grid-template-columns:1fr}}",
       "@media (max-width:900px){.asp-grid,.asp-grid3{grid-template-columns:1fr}}",
     ].join("\n");
     document.head.appendChild(st);
