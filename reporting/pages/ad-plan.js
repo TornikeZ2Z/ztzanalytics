@@ -39,7 +39,8 @@
     "T2 Spend LY", "T2 Book Now", "T2 Book LY", "T2 Unpaid Now", "T2 Unpaid LY", "T2 Steady Now", "T2 Steady LY", "T2 R Unpaid",
     "T2 R Steady", "T2 E", "T2 SE", "T2 Phi", "T2 Status", "T2 Note", "J From", "J To", "J Spend Now", "J Spend LY", "J Book Now",
     "J Book LY", "J E", "J SE", "J Status", "J Note", "Test States", "Test MDE", "Test Leads", "Test Control", "Decision", "Reason", "Plan Spend",
-    "Plan Multiple", "Delta Lo", "Delta Mid", "Delta Hi", "Delta Jobs", "Profit Change", "Floor Cost", "Update Date"];
+    "Plan Multiple", "Delta Lo", "Delta Mid", "Delta Hi", "Delta Jobs", "Profit Change", "Floor Cost", "Season Spend", "Season Jobs Plan",
+    "Season Jobs Measured", "Update Date"];
   const DS = {
     ap_channel: { table: "mart_adplan_channel", cols: CH_COLS },
     ap_state: { table: "mart_adplan_state", cols: ["Company", "Family", "State", "Pool", "From", "To", "Spend", "Spend Now",
@@ -67,7 +68,7 @@
   const POOLS = ["NJ + NY", "PA + DE + MD", "CT + MA + RI"];
   const POOL_STATES = { "NJ + NY": ["NJ", "NY"], "PA + DE + MD": ["PA", "DE", "MD", "VA"], "CT + MA + RI": ["CT", "MA"] };
   const YEAR = { ok: "read", confounded: "can't be read", none: "no comparison" };
-  const S = { data: null, open: null, charts: [], kpi: null, month: null, review: null, reviewErr: null, calc: null, edit: null };
+  const S = { data: null, open: null, charts: [], kpi: null, month: null, review: null, reviewErr: null, calc: null, edit: null, goalsOpen: false, moreOpen: false };
 
   const HOW = "<p><b>The question, per channel and state:</b> does the next dollar bring a booking worth more than it costs? "
     + "A booking <b>earns</b> its jobs' winter profit (the closing sheet's “Profit per Job”: the bill less that job's own crew, truck and "
@@ -143,8 +144,8 @@
 
   function head() {
     return RSC.pageHeadHtml({ title: "Ad Spend Plan", key: "ad-plan", chip: "Recommendation for marketing",
-      sub: "Where to raise the ad budget, where to cut it, and which areas to focus on this winter: what the next booking costs, "
-        + "what it earns and bills, and what the crews need.",
+      sub: "What to do with the ad budget this winter, how the month is going against its goals, and each department's projects. "
+        + "How we worked it out is folded at the bottom.",
       howTitle: "How it's decided", how: HOW });
   }
 
@@ -512,7 +513,7 @@
     ["reps", "Sales", "Salespeople (30+ leads)", "n", 0], ["leads_per_rep", "Sales", "Leads per salesperson", "n", 0],
     ["desk_load", "Sales", "Sales desk load", "%", 0], ["booking_rate", "Sales", "Booking rate", "%", 1], ["bookings", "Sales", "Bookings", "n", 1],
     ["booked_estimate", "Sales", "Booked estimate value", "$", 1], ["jobs", "Dispatch", "Jobs", "n", 1], ["crew_days", "Dispatch", "Crew-days used", "n", 1],
-    ["foremen", "Dispatch", "Foremen working (8+ days)", "n", 0], ["crews_needed", "Dispatch", "Crews needed", "n", 0],
+    ["foremen", "Dispatch", "Foremen working (4+ days)", "n", 0], ["crews_needed", "Dispatch", "Crews needed", "n", 0],
     ["utilization", "Dispatch", "Crew utilization", "%", 1], ["days_per_week", "Dispatch", "Days a week per foreman", "n", 1],
     ["revenue", "Finance", "Revenue", "$", 1], ["bill_per_job", "Finance", "Bill per job", "$", 1], ["margin", "Finance", "Margin before ads", "%", 1],
     ["profit_before_ads", "Finance", "Profit before ads", "$", 1], ["fixed_costs", "Finance", "Fixed costs", "$", -1],
@@ -539,8 +540,9 @@
     });
     return out;
   }
-  const reviewMonths = () => Object.keys(S.kpi || {}).filter(m => Object.keys(S.kpi[m].actual).length).sort();
-  function defaultMonth() { const ks = reviewMonths(); const full = ks.filter(m => !S.kpi[m].partial); return full[full.length - 1] || ks[ks.length - 1] || null; }
+  // months with actuals, and the plan's months ahead (their goals can be set in advance: the Season 2027 plan's)
+  const reviewMonths = () => Object.keys(S.kpi || {}).filter(m => Object.keys(S.kpi[m].actual).length || Object.keys(S.kpi[m].suggest).length).sort();
+  function defaultMonth() { const ks = reviewMonths().filter(m => Object.keys(S.kpi[m].actual).length); const full = ks.filter(m => !S.kpi[m].partial); return full[full.length - 1] || ks[ks.length - 1] || null; }
   const goalOf = (m, k) => (((S.review || {}).goals || {})[m] || {})[k] || null;
 
   async function reviewApi(qs, body) {
@@ -558,7 +560,7 @@
   }
 
   function navHtml() {
-    const go = ["The answer", "Monthly review", "Where to move money", "Sources", "What if", "Areas", "By state", "Channels", "Top 5 projects"];
+    const go = ["The answer", "Where to move money", "Sources", "Season 2027 check", "What if", "Areas", "By state", "Channels"];
     return '<nav class="asp-nav" aria-label="Sections">' + go.map(g => '<button class="asp-navb" data-go="' + esc(g) + '">' + esc(g) + "</button>").join("") + "</nav>";
   }
 
@@ -582,7 +584,8 @@
     const cur = I[M] || { actual: {}, suggest: {} }, prev = I[P] || { actual: {} }, nxt = I[N] || { suggest: {} };
     const months = reviewMonths(), i = months.indexOf(M);
     const btn = (m, lab) => '<button class="asp-btn" data-mon="' + esc(m || "") + '"' + (m ? "" : " disabled") + ">" + lab + "</button>";
-    const nav = '<div class="asp-mnav">' + btn(months[i - 1], "‹ " + esc(monthName(months[i - 1]))) + "<b>" + esc(monthName(M)) + (cur.partial ? " (so far)" : "") + "</b>"
+    const ahead = !Object.keys(cur.actual).length;
+    const nav = '<div class="asp-mnav">' + btn(months[i - 1], "‹ " + esc(monthName(months[i - 1]))) + "<b>" + esc(monthName(M)) + (ahead ? " (ahead: goals only)" : cur.partial ? " (so far)" : "") + "</b>"
       + btn(months[i + 1], esc(monthName(months[i + 1])) + " ›") + "</div>";
     const dept = d => {
       const rows = KPI.filter(x => x.dept === d).map(x => {
@@ -599,7 +602,7 @@
     const note = !(S.review && S.review.ready) ? '<p class="asp-warn2">Goals can be typed once the review\'s tables are set up' + (S.reviewErr ? " (" + esc(S.reviewErr) + ")" : "") + ".</p>" : "";
     return '<h2 class="asp-h2">Monthly review</h2>'
       + '<p class="asp-lead">Giga\'s scorecard: every department\'s numbers for the month, the one before, and the goals. <b>Goal</b> is what was set for this month; '
-      + "<b>next goal</b> is for " + esc(monthName(N)) + ". Grey numbers in an empty goal box are suggested from our plans (the Ad Spend Plan, the crew floor); "
+      + "<b>next goal</b> is for " + esc(monthName(N)) + ". Grey numbers in an empty goal box are suggested from our plans (the Ad Spend Plan and the crew floor for the winter, the Season 2027 team plan for April–September); "
       + "type over them or press <b>use</b>. Anyone who can see this page can set goals; every change is logged. A <b>*</b> marks a number with a note (hover it).</p>"
       + nav + note + '<div class="asp-scg">' + SC_DEPTS.map(dept).join("") + "</div>"
       + '<p class="asp-note">Fixed costs come from the Fixed Costs register (from November 2026), less its Marketing card, which is the ad spend counted above. '
@@ -630,6 +633,34 @@
       + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t"><thead><tr><th>Source</th><th class="num">Planned</th><th class="num">Spent</th><th class="num">vs plan</th>'
       + '<th class="num">Leads</th><th class="num">Bookings</th><th class="num">Cost per booking</th><th class="num">Plan · ' + esc(monthName(N)) + "</th></tr></thead><tbody>"
       + rows + "</tbody></table></div></div>";
+  }
+
+  /* ---------------------------------------------------------------- the Season 2027 check (his "Yes, connect them", 1 Dec 2026)
+     The season plan's money on each platform (scripts/load_season_targets.py, from the team deck) against what the
+     measured response says that money brings. A check, not a rewrite: changing the plan's split is his call. */
+  function seasonHtml() {
+    const rows = S.data.ch.filter(r => num(r["Season Spend"]) > 0);
+    if (!rows.length) return "";
+    let tp = 0, tm = 0, tpOnly = 0;
+    const body = rows.map(r => {
+      const sp = num(r["Season Spend"]), pj = num(r["Season Jobs Plan"]), mj = num(r["Season Jobs Measured"]);
+      if (pj != null) tpOnly += pj;
+      if (pj != null && mj != null) { tp += pj; tm += mj; }
+      const gap = pj != null && mj != null ? mj - pj : null;
+      const why = r.Kind === "mail" ? "per mailing: its jobs follow the drops, not a curve" : r.Family === "Google" ? "Google's response is a range (mixed with organic search)"
+        : "";
+      return "<tr><td><b>" + esc(r.Family) + '</b></td><td class="num">' + moneyK(sp) + '</td><td class="num">' + (pj == null ? "—" : n1(pj))
+        + '</td><td class="num">' + (mj == null ? "—" : n1(mj)) + '</td><td class="num ' + (gap == null ? "" : gap < -0.1 * (pj || 1) ? "asp-down" : gap > 0.1 * (pj || 1) ? "asp-up" : "")
+        + '">' + (gap == null ? "—" : sn1(gap)) + '</td><td class="asp-faint">' + esc(why) + "</td></tr>";
+    }).join("");
+    const lead = tp ? "Where both can be read, the plan expects <b>" + n1(tp) + "</b> jobs from its platforms' money; at the measured response the same money brings about <b>"
+      + n1(tm) + "</b> (" + sn1(tm - tp) + "). " : "";
+    return '<h2 class="asp-h2">Season 2027 check</h2>'
+      + '<p class="asp-lead">The Season 2027 team plan\'s money per platform, against what this page\'s measured response says that money brings over the season '
+      + "(each month's spend against today's, at each channel's response, in that month's season). " + lead
+      + "The plan's split ranks platforms by return per dollar, an average; this reads the <i>next</i> dollar. Where they disagree, the plan's split can be revisited: that's a money call, and nothing here changes it.</p>"
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t"><thead><tr><th>Platform</th><th class="num">Plan spend, season</th><th class="num">Plan expects jobs</th>'
+      + '<th class="num">Measured response gives</th><th class="num">Gap</th><th>Note</th></tr></thead><tbody>' + body + "</tbody></table></div></div>";
   }
 
   /* ---------------------------------------------------------------- the what-if calculator */
@@ -797,8 +828,107 @@
     });
   }
 
+  /* ================================================================ the plain view (1 Dec 2026)
+     His word: "i feel like this is more kinda scientific project then real useful tool ... i need user to be able to
+     understand whats happening there". His picks: a plain top with the details folded, written for managers and
+     marketing, no statistics words. The verdict, the money moves with one plain reason each, the crews, eight key
+     numbers against their goals, the projects; everything analytical below "How we worked it out". */
+  const KEY8 = ["jobs", "booking_rate", "spend", "profit_after", "leads", "days_per_week", "revenue", "reviews_google"];
+  const money1 = x => x >= 1 ? "$" + (x >= 10 ? Math.round(x) : x.toFixed(2)) : Math.round(x * 100) + "¢";
+
+  function moveGroups(d) {
+    const g = {};
+    d.cells.forEach(r => {
+      const now = num(r["Spend Now"]) || 0, plan = num(r["Plan Spend"]) || 0, dlt = plan - now;
+      if (Math.abs(dlt) < 50 || r.Decision === "Off") return;
+      const kind = r.Decision === "Stop" ? "stop" : dlt > 0 ? "up" : "down", test = r.Decision === "Test";
+      const key = kind + "|" + r.Family + "|" + (test ? "t" : "") + "|" + (r.Why === "crews" ? "c" : "");
+      const x = g[key] = g[key] || { kind, fam: r.Family, test, crews: r.Why === "crews", dlt: 0, states: [], cells: [] };
+      x.dlt += dlt;
+      if (r.State !== "All") x.states.push(r.State);
+      x.cells.push(r);
+    });
+    return Object.values(g).sort((a, b) => Math.abs(b.dlt) - Math.abs(a.dlt));
+  }
+  function plainReason(x) {
+    const big = x.cells.slice().sort((a, b) => Math.abs(num(b["Plan Spend"]) - num(b["Spend Now"])) - Math.abs(num(a["Plan Spend"]) - num(a["Spend Now"])))[0];
+    const V = num(big["Value Per Booking"]), mc = num(big["MC Mid"]), back = mc ? V / mc : null;
+    const angi = x.fam === "Angi" && x.kind !== "up" ? " (Angi is a flat fee: this means a smaller area)" : "";
+    if (x.kind === "stop") return (/don't book/.test(big.Reason || "") ? "its leads here don't book" : "no bookings in the last 3 months") + angi;
+    if (x.test) return "our cheapest bookings, but we can't tell how many come from the ads: try it for 8 weeks and compare";
+    if (x.kind === "up") return x.crews ? "keeps crews working this winter: each extra job costs less than its profit plus the crew's pay"
+      : (back ? "the next $1 here brings back about " + money1(back) + " of profit" : "it pays for itself");
+    return (back != null ? "extra money here mostly buys leads that don't book: the last $1 brings back about " + money1(back) + " of profit" : "it costs more than it brings") + angi;
+  }
+
+  function plainHtml(d) {
+    const c = d.cap || {};
+    const now = num(c["Spend Now"]), plan = num(c["Plan Spend"]), db = num(c["Delta Mid"]) || 0, dp = num(c["Profit Change"]) || 0;
+    const verdict = "This winter, spend <b>" + moneyK(plan) + "</b> a month instead of " + moneyK(now) + ". "
+      + (Math.abs(db) < 3 ? "About the same bookings" : db > 0 ? "About " + Math.round(db) + " more bookings" : "About " + Math.round(-db) + " fewer bookings")
+      + " and " + (dp >= 0 ? "about <b>" + moneyK(dp) + " more profit</b>" : "about " + moneyK(-dp) + " less profit") + " a month.";
+    const gs = moveGroups(d);
+    const col = (kind, title, icon, cls) => {
+      const items = gs.filter(x => x.kind === kind);
+      const shown = items.slice(0, 5).map(x => '<div class="asp-pi"><b>' + esc(x.fam) + (x.states.length ? " " + esc(listAnd(x.states)) : "") + "</b> "
+        + (kind === "stop" ? "" : '<span class="' + (x.dlt > 0 ? "asp-up" : "asp-down") + '">' + signedK(x.dlt) + "</span>") + (x.test ? ' <span class="asp-faint">a test</span>' : "")
+        + '<div class="asp-faint">' + esc(plainReason(x)) + "</div></div>").join("");
+      return '<section class="asp-col asp-col-' + cls + '"><h3>' + icon + " " + esc(title) + "</h3>" + (shown || '<div class="asp-faint">Nothing this winter.</div>')
+        + (items.length > 5 ? '<div class="asp-faint">and ' + (items.length - 5) + " smaller ones below</div>" : "") + "</section>";
+    };
+    const fl = num(c.Floor) || 3, wk = num(c["Plan Per Week"]) != null ? num(c["Plan Per Week"]) : num(c["Winter Per Week"]);
+    const short = num(c["Short Jobs"]) || 0, fill = num(c["Fill Jobs"]) || 0, dl = num(c["Desk Leads"]);
+    const pts = dl ? Math.max(0, short - fill) / dl * 100 : null;
+    const lastFull = (reviewMonths().filter(m => S.kpi[m] && Object.keys(S.kpi[m].actual).length && !S.kpi[m].partial).slice(-1)[0]) || null;
+    const nov = lastFull ? ((S.kpi[lastFull].actual.days_per_week || {}).v) : null;
+    const was = nov != null ? " (" + esc(monthName(lastFull).split(" ")[0]) + ": " + (Math.round(nov * 10) / 10).toFixed(1) + ")" : "";
+    const crews = short > 1
+      ? "<b>Crews:</b> about " + (Math.round(wk * 10) / 10).toFixed(1) + " days a week each from December to March" + was + "; the goal is " + fl + ". More ads won't close that: even raising every channel would add only about "
+        + Math.round(fill) + " jobs a month. " + (pts != null ? "Booking about <b>" + (Math.round(pts * 10) / 10).toFixed(1) + "% more</b> of the leads we already get would (each 1% is about " + Math.round(dl / 100) + " jobs a month)." : "")
+      : "<b>Crews:</b> about " + (Math.round(wk * 10) / 10).toFixed(1) + " days a week each from December to March" + was + ", at or above the goal of " + fl + ".";
+    return '<div class="asp-plain">' + verdict + "</div>"
+      + '<div class="asp-cols">' + col("up", "Put more money", "▲", "up") + col("down", "Take money out", "▼", "down") + col("stop", "Stop", "✕", "stop") + "</div>"
+      + '<div class="asp-crew">' + crews + plainAreas(d) + "</div>";
+  }
+  function plainAreas(d) {
+    const st = {};
+    d.cells.filter(r => r.State !== "All" && r.State !== "Other").forEach(r => {
+      const x = st[r.State] = st[r.State] || { now: 0, plan: 0 };
+      x.now += num(r["Spend Now"]) || 0; x.plan += num(r["Plan Spend"]) || 0;
+    });
+    const rows = Object.keys(st).map(k => Object.assign({ st: k }, st[k])).filter(x => x.now >= 500).sort((a, b) => b.plan / b.now - a.plan / a.now);
+    let keep = rows.filter(x => x.plan >= x.now * 0.9);
+    if (!keep.length) keep = rows.slice(0, 2);
+    const back = rows.filter(x => x.plan < x.now * 0.85 && !keep.includes(x)).reverse();
+    return keep.length ? " <b>Areas:</b> focus on " + listAnd(keep.map(x => esc(x.st))) + ", where the money works best" + (back.length ? "; pull back most in " + listAnd(back.map(x => esc(x.st))) : "") + "." : "";
+  }
+
+  function keyNumbersHtml() {
+    const M = S.month;
+    if (!M) return "";
+    const I = S.kpi || {}, cur = I[M] || { actual: {} }, months = reviewMonths().filter(m => Object.keys((I[m] || {}).actual || {}).length), i = months.indexOf(M);
+    const btn = (m, lab) => '<button class="asp-btn" data-mon="' + esc(m || "") + '"' + (m ? "" : " disabled") + ">" + lab + "</button>";
+    const tiles = KEY8.map(k => {
+      const x = KPI.find(z => z.k === k), a = (cur.actual[k] || {}).v, g = goalOf(M, k), gv = g && g.value != null ? num(g.value) : null;
+      const st = gv == null || a == null ? "none" : !x.good ? "none" : (a - gv) * x.good >= 0 ? "ok" : "bad";
+      return '<div class="asp-key"><div class="asp-faint">' + esc(x.label) + '</div><div class="asp-key-v">' + fmtK(x.unit, a, k) + "</div>"
+        + '<div class="asp-dot asp-dot-' + st + '">● ' + (gv == null ? "no goal set" : (st === "ok" ? "on track · goal " : "behind · goal ") + fmtK(x.unit, gv, k)) + "</div></div>";
+    }).join("");
+    return '<div class="asp-keyh"><h2 class="asp-h2">' + esc(monthName(M)) + (cur.partial ? " so far" : "") + " against its goals</h2>"
+      + '<div class="asp-mnav">' + btn(months[i - 1], "‹ " + esc(monthName(months[i - 1]))) + btn(months[i + 1], esc(monthName(months[i + 1])) + " ›") + "</div></div>"
+      + '<div class="asp-keys">' + tiles + "</div>"
+      + '<details class="asp-more" data-fold="goals"' + (S.goalsOpen ? " open" : "") + "><summary>All numbers and goals · set next month's goals here</summary>" + reviewHtml() + "</details>";
+  }
+
+  function foldBind(host) {
+    host.querySelectorAll("details.asp-more").forEach(el => el.addEventListener("toggle", () => {
+      if (el.getAttribute("data-fold") === "goals") S.goalsOpen = el.open; else S.moreOpen = el.open;
+    }));
+  }
+
   function openChannel(host, fam, scroll) {
     S.open = S.open === fam && !scroll ? null : fam;
+    S.moreOpen = true;                  // the channel's proof lives in the folded analysts' part
     try { S.open ? sessionStorage.setItem(LS, S.open) : sessionStorage.removeItem(LS); } catch (e) { /* none */ }
     paint(host);
     if (S.open) { const el = host.querySelector(".asp-open"); if (el) el.scrollIntoView({ block: scroll ? "start" : "nearest", behavior: "smooth" }); }
@@ -806,8 +936,10 @@
 
   function paint(host) {
     const d = S.data;
-    host.innerHTML = '<div class="asp">' + head() + provisionalHtml(d.cap) + navHtml() + answerHtml(d) + reviewHtml() + movesHtml(d) + sourcesHtml() + whatifHtml()
-      + poolsHtml(d) + gridHtml(d) + tableHtml(d.ch) + projectsHtml()
+    host.innerHTML = '<div class="asp">' + head() + provisionalHtml(d.cap) + plainHtml(d) + keyNumbersHtml() + projectsHtml()
+      + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
+      + "what one more booking costs, the calculator, the crew pools, the Season 2027 check</summary>"
+      + navHtml() + answerHtml(d) + movesHtml(d) + sourcesHtml() + seasonHtml() + whatifHtml() + poolsHtml(d) + gridHtml(d) + tableHtml(d.ch) + "</details>"
       + '<p class="asp-foot">Built ' + esc(String((d.ch[0] || {})["Update Date"] || "").slice(0, 16)) + " UTC with the hourly data run · a recommendation for marketing; nothing here changes an ad account.</p></div>";
     const bind = (sel, scroll) => host.querySelectorAll(sel).forEach(tr => {
       const go = () => openChannel(host, tr.getAttribute("data-fam"), scroll);
@@ -817,6 +949,7 @@
     bind("tr.asp-row", false);
     bind("tr.asp-mv", true);
     bindReview(host);
+    foldBind(host);
     if (S.open) {
       const r = d.ch.find(x => x.Family === S.open);
       const box = host.querySelector("#apDetail");
@@ -970,7 +1103,27 @@
       ".asp-pjin{font-size:13.5px;padding:5px 7px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel);color:var(--ink)}",
       ".asp-pjb{display:flex;gap:6px;flex-wrap:wrap}",
       ".asp-pj-add{margin-top:4px}",
-      "@media (max-width:1100px){.asp-pools{grid-template-columns:1fr}.asp-scg{grid-template-columns:1fr}.asp-wi{grid-template-columns:1fr}}",
+      ".asp-plain{margin:14px 0 12px;padding:14px 18px;border-radius:12px;background:color-mix(in srgb,var(--brand) 9%,var(--panel));border:1px solid var(--line-2);font-size:17px;line-height:1.5;color:var(--ink)}",
+      ".asp-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}",
+      ".asp-col{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;min-width:0}",
+      ".asp-col h3{margin:0 0 8px;font-size:15px}",
+      ".asp-col-up h3{color:var(--pos)}",
+      ".asp-col-down h3{color:var(--warn)}",
+      ".asp-col-stop h3{color:var(--neg)}",
+      ".asp-pi{margin:0 0 9px;font-size:14px;color:var(--ink);line-height:1.45}",
+      ".asp-crew{margin:12px 0 0;padding:12px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line-2);font-size:14.5px;line-height:1.6;color:var(--ink)}",
+      ".asp-keyh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}",
+      ".asp-keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}",
+      ".asp-key{background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:10px 12px}",
+      ".asp-key-v{font-size:22px;font-weight:800;color:var(--ink);margin:2px 0}",
+      ".asp-dot{font-size:12.5px;font-weight:700}",
+      ".asp-dot-ok{color:var(--pos)}",
+      ".asp-dot-bad{color:var(--neg)}",
+      ".asp-dot-none{color:var(--faint)}",
+      ".asp-more{margin:12px 0 0;border:1px solid var(--line-2);border-radius:12px;background:var(--panel);padding:10px 14px}",
+      ".asp-more>summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--ink)}",
+      ".asp-more-big{margin-top:22px;background:var(--panel-2)}",
+      "@media (max-width:1100px){.asp-pools{grid-template-columns:1fr}.asp-scg{grid-template-columns:1fr}.asp-wi{grid-template-columns:1fr}.asp-cols{grid-template-columns:1fr}.asp-keys{grid-template-columns:repeat(2,minmax(0,1fr))}}",
       "@media (max-width:900px){.asp-grid,.asp-grid3{grid-template-columns:1fr}}",
     ].join("\n");
     document.head.appendChild(st);
