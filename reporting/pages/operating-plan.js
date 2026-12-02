@@ -70,6 +70,7 @@
   DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
     "Bookings Plan", "Mult", "Why", "Cap", "Leads Plan", "Billed Plan"] };
   DS.op_reads = { table: "mart_opplan_reads", cols: ["Pos", "Dept", "Level", "Text", "Metric", "Value"] };
+  DS.op_mx = { table: "mart_opplan_matrix", cols: ["Month", "Matrix", "Row", "Col", "Value", "Note"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
@@ -940,7 +941,7 @@
   const OP_MONTHS = ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08", "2027-09"];
   const OP_POOLS = ["NJ+NY", "PA+DE+MD", "CT+MA+RI"];
   const OP_SAY = { "NJ+NY": "NJ + NY", "PA+DE+MD": "PA + DE + MD", "CT+MA+RI": "CT + MA + RI", All: "All pools" };
-  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Kind|Update Date)$/;
+  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Kind|Matrix|Note|Update Date)$/;
   const OP_LEVEL = { act: "Act", watch: "Watch", ok: "OK" };
   const OP_HOW = "<p><b>The plan starts from the crews.</b> Jobs needed = crews × jobs a crew. Both are typed under “Your numbers”; "
     + "the defaults are the owner's crew ramp. A month's jobs are booked about half in that month, 42% the month before and 8% earlier, "
@@ -982,11 +983,11 @@
   const int0 = v => v == null || !isFinite(v) ? "—" : Math.round(v).toLocaleString("en-US");
   const kk = v => v == null || !isFinite(v) ? "—" : (v < 0 ? "−" : "") + "$" + Math.round(Math.abs(v) / 1000).toLocaleString("en-US") + "k";
 
-  function opPrep(mo, ads, reads, over) {
+  function opPrep(mo, ads, reads, over, mx) {
     const rows = (mo || []).map(opConv), by = {};
     rows.forEach(r => { by[r.Month + "|" + r.Pool] = r; });
     return { rows, by, ads: (ads || []).map(opConv), reads: (reads || []).map(opConv).sort((a, b) => (a.Pos || 0) - (b.Pos || 0)),
-      over: (over || []).map(opConv).sort((a, b) => (a.Month < b.Month ? -1 : a.Month > b.Month ? 1 : 0)) };
+      over: (over || []).map(opConv).sort((a, b) => (a.Month < b.Month ? -1 : a.Month > b.Month ? 1 : 0)), mx: (mx || []).map(opConv) };
   }
   const opRow = (m, p) => S.op.by[m + "|" + p] || {};
   /* the plan month the engine built for (its "today" is New York's): the first one carrying the books */
@@ -1442,6 +1443,75 @@
       + row("Profit", m => kk(num(opRow(m, "All")["Profit Levers"])))));
     return '<div class="asp-dp-all"><h2 class="asp-h2">What each department does, month by month</h2>' + target + ops + sales + mkt + price + fin + "</div>";
   }
+  /* Giga's two matrices (his idea board, 2 Dec 2026; Tornike's "Yes, add them", 3 Dec), with our numbers, a month at a
+     time: the ad money a month needs by booking rate and how full the crews are, and the profit by price and booking rate */
+  function mxHtml() {
+    const all = (S.op && S.op.mx) || [];
+    const ms = OP_MONTHS.filter(m => all.some(r => r.Month === m));
+    if (!ms.length) return "";
+    const m = ms.includes(S.mxMonth) ? S.mxMonth : ms.includes(opCur()) ? opCur() : ms[0];
+    const rows = all.filter(r => r.Month === m), meta = {};
+    rows.filter(r => r.Matrix === "meta").forEach(r => { meta[r.Note] = r.Value; });
+    const keys = (mx, k) => [...new Set(rows.filter(r => r.Matrix === mx).map(r => r[k]))].filter(v => v != null).sort((a, b) => a - b);
+    const at = (mx, a, b) => rows.find(r => r.Matrix === mx && Math.abs(r.Row - a) < 1e-6 && (b == null || Math.abs(r.Col - b) < 1e-6));
+    const pct = v => Math.round(v * 100) + "%", pct1 = v => (v == null || !isFinite(v) ? "—" : (Math.round(v * 1000) / 10) + "%");
+    const rates = keys("money", "Row"), fills = keys("money", "Col"), prices = keys("price", "Row"), prates = keys("price", "Col");
+    const near = arr => arr.reduce((a, b) => (Math.abs(b - meta.rate) < Math.abs(a - meta.rate) ? b : a), arr[0]);
+    const rNow = rates.length ? near(rates) : null, pNow = prates.length ? near(prates) : null;
+    const fillNow = meta.full ? meta.jobs / meta.full : null, fillMax = meta.full ? (meta.books_max * meta.jpb) / meta.full : null;
+    const pills = '<div class="asp-ov-pills">' + ms.map(x => '<button type="button" class="asp-ov-pill' + (x === m ? " on" : "") + '" data-mxm="' + x + '">'
+      + esc(mShort(x)) + "</button>").join("") + "</div>";
+    const head1 = "<tr><th>Booking rate</th>" + fills.map(f => '<th class="num">' + pct(f) + " full<small>" + int0(f * meta.full) + " jobs</small></th>").join("") + "</tr>";
+    const body1 = rates.map(b => '<tr' + (b === rNow ? ' class="asp-mx-now"' : "") + "><td>" + pct(b) + (b === rNow ? " <small>≈ the plan's</small>" : "") + "</td>"
+      + fills.map(f => {
+        const c = at("money", b, f), v = c ? c.Value : null;
+        if (v == null) return '<td class="num asp-mx-out" title="Out of reach: every source at the most it has shown still falls short">—</td>';
+        return '<td class="num ' + (v <= meta.ads ? "asp-mx-lo" : "asp-mx-hi") + '">' + kk(v) + "</td>";
+      }).join("") + "</tr>").join("");
+    const money = '<p class="asp-mx-p"><b>Ad money a month, by booking rate and how full the crews are.</b> 100% full is ' + n1(meta.crews) + " crews × "
+      + n1(meta.floor) + " jobs = " + int0(meta.full) + " jobs. The plan books " + pct1(meta.rate) + " of " + int0(meta.leads) + " leads on "
+      + kk(meta.ads) + ": as a steady month (its bookings its jobs) about " + int0(meta.jobs) + " jobs, " + pct(fillNow) + " full. "
+      + "At that booking rate ads can fill at most about <b>" + pct(fillMax) + "</b> of the crews; a better booking rate opens the next columns.</p>"
+      + '<div class="asp-dp-wrap"><table class="asp-dp asp-mx-t"><thead>' + head1 + "</thead><tbody>" + body1 + "</tbody></table></div>"
+      + '<p class="asp-mx-n">Green: less money than the plan\'s ' + kk(meta.ads) + "; red: more; grey —: out of reach, no amount of ad money gets there. Each source's "
+      + "bookings follow its own past response, up to the most its money has shown it can take; Google search, Angi, postcards and the free sources "
+      + "stay as planned (" + kk(meta.fixed_ads) + "); no source drops below 70% of its money. Every area together: one area can still be short "
+      + "where another has room. Giga's version bought every lead at one price.</p>";
+    const beRow = d => rows.find(r => r.Matrix === "breakeven" && Math.abs(r.Row - d) < 1e-6);
+    const be = d => { const c = beRow(d); return c ? c.Value : null; };
+    const beTxt = d => { const c = beRow(d); return !c ? "—" : c.Value != null ? pct1(c.Value) : c.Note === "full" ? "crews full" : "never"; };
+    const priceName = d => (Math.abs(d) < 1e-9 ? "Today's price" : (d > 0 ? "+" : "−") + Math.round(Math.abs(d) * 100) + "%");
+    const head2 = "<tr><th>Price</th>" + prates.map(b => '<th class="num">' + pct(b) + (b === pNow ? "<small>≈ plan</small>" : "<small>booking</small>") + "</th>").join("")
+      + '<th class="num">Needs<small>to match today</small></th></tr>';
+    const body2 = prices.map(d => '<tr' + (Math.abs(d) < 1e-9 ? ' class="asp-mx-now"' : "") + "><td>" + priceName(d) + "</td>"
+      + prates.map(b => {
+        const c = at("price", d, b), v = c ? c.Value : null, full = c && c.Note === "full";
+        return '<td class="num ' + (v == null ? "" : v >= meta.profit ? "asp-mx-lo" : "asp-mx-hi") + '"' + (full ? ' title="The crews are full: the extra bookings can\'t be moved"' : "")
+          + ">" + kk(v) + (full ? "*" : "") + "</td>";
+      }).join("") + '<td class="num"><b>' + beTxt(d) + "</b></td></tr>").join("");
+    const cut = be(-0.1);
+    const price2 ='<p class="asp-mx-p"><b>Profit a month after ads, before the $69k overhead, by price and booking rate.</b> A job bills about $'
+      + int0(meta.bill) + " and costs about $" + int0(meta.cost) + " to do (crew, truck and the rest); a price change moves the bill, not the cost. "
+      + "Today's price, as a steady month: " + kk(meta.profit)
+      + (cut != null ? ". A 10% cut has to lift booking from " + pct1(meta.rate) + " to <b>" + pct1(cut) + "</b> just to earn the same"
+        : beRow(-0.1) && beRow(-0.1).Note === "full" ? ". A 10% cut can't earn the same: the crews would be full first" : "")
+      + ".</p>"
+      + '<div class="asp-dp-wrap"><table class="asp-dp asp-mx-t"><thead>' + head2 + "</thead><tbody>" + body2 + "</tbody></table></div>"
+      + '<p class="asp-mx-n">Green: more than today\'s ' + kk(meta.profit) + "; red: less. Needs: the booking rate that price must reach to earn today's "
+      + kk(meta.profit) + " (crews full: not even with every crew busy). * the crews are full: more bookings can't be moved that month. "
+      + "Every month is read on its own: the month's bookings are its jobs. Giga's version took $1,200 a job and 1,200 leads.</p>";
+    return '<section class="asp-ov-row asp-dp-sec asp-mx"><div class="asp-ov-h"><b>Giga\'s two matrices, with our numbers</b><span>from his idea board, 2 December: '
+      + esc(mLong(m)) + "</span></div>" + pills + money + price2 + "</section>";
+  }
+  function bindMx(host) {
+    host.querySelectorAll("[data-mxm]").forEach(b => {
+      b.onclick = () => {
+        S.mxMonth = b.getAttribute("data-mxm");
+        const box = host.querySelector(".asp-mx");
+        if (box) { box.outerHTML = mxHtml(); bindMx(host); }
+      };
+    });
+  }
   function bindOverview(host) {
     host.querySelectorAll("[data-ova]").forEach(b => {
       b.onclick = () => {
@@ -1640,7 +1710,7 @@
       : '<p class="asp-lead">The Ad Spend Plan\'s numbers aren\'t ready. They are rebuilt with the hourly data run.</p>';
     const cur = op ? opCur() : null;
     host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap)
-      + (op ? verdictHtml(cur) + overviewHtml() + deptHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
+      + (op ? verdictHtml(cur) + overviewHtml() + deptHtml() + mxHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
           + '<h2 class="asp-h2">The detail</h2>'
           + fold("stand", "This month by area: where the bookings stand", standHtml())
           + fold("pool", "Every month and area in numbers", opPoolHtml()) + fold("ads", "Ad money per platform and state", opAdsHtml())
@@ -1658,7 +1728,7 @@
     bindReview(host);
     bindOp(host);
     foldBind(host);
-    if (op) bindOverview(host);
+    if (op) { bindOverview(host); bindMx(host); }
     if (S.open) {
       const r = d.ch.find(x => x.Family === S.open);
       const box = host.querySelector("#apDetail");
@@ -1677,11 +1747,11 @@
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
         // (the Operating Plan's tables likewise: the page never blocks before they exist)
-        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1 };
-        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over"]
+        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1 };
+        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx"]
           .map(k => soft[k] ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
-        S.op = opPrep(opm, opa, opr, opo);
+        S.op = opPrep(opm, opa, opr, opo, opx);
         S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
         await Promise.all([loadReview(), loadInputs()]);
@@ -1875,6 +1945,15 @@
       ".asp-pl-verdict{font-size:16px;line-height:1.6;max-width:120ch}",
       ".asp-ov{margin:16px 0 6px}",
       ".asp-dp-all{margin:18px 0 6px}",
+      ".asp-mx-t{table-layout:auto}",
+      ".asp-mx-t th small{display:block;font-weight:400;font-size:12px}",
+      ".asp-mx-t td small{font-weight:400;color:var(--muted)}",
+      ".asp-mx-lo{background:var(--pos-bg)}",
+      ".asp-mx-hi{background:var(--neg-bg)}",
+      ".asp-mx-out{color:var(--muted);background:var(--panel-2);font-size:12px}",
+      ".asp-mx-now td:first-child{font-weight:800;color:var(--ink)}",
+      ".asp-mx-p{font-size:13px;color:var(--ink);margin:10px 0 4px;white-space:normal}",
+      ".asp-mx-n{font-size:12px;color:var(--muted);margin:2px 0 10px;white-space:normal}",
       ".asp-dp-wrap{overflow-x:auto;margin:6px 0 4px}",
       ".asp-dp{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;table-layout:fixed}",
       ".asp-dp th:first-child,.asp-dp td:first-child{width:180px}",
