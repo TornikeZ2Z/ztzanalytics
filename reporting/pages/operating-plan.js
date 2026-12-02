@@ -956,9 +956,14 @@
     + "search money gave; search adds its bookings on top, fewer for each extra $1k as it grows, and they need salespeople like any "
     + "lead. This month the push counts only from a week on, the time to move the money. “Without the push” is the same plan with "
     + "Google left as it is.</p>"
-    + "<p><b>Held back on purpose:</b> Google Local stays at its $19.5k cap (its leads barely grew when its money doubled); winter "
-    + "postcards count only today's trickle of replies (no mailings); experienced salespeople get up to the 70% target of the leads, "
-    + "not all of them (they had 46% in November).</p>"
+    + "<p><b>Feeding the crews</b> (2 December 2026: “increase marketing so we get more leads and more jobs. we are okay to loose money”): "
+    + "while an area's crews are short, the plan pays up to the move's price for a job, not just its profit. Search goes up to $60k a "
+    + "month in winter and $100k in the season, aimed at the areas whose crews are short and only as much as their shortfall needs "
+    + "(within what each area's market has shown); above the ~$17k a month ever tested this is an estimate, so it rises in steps and "
+    + "is read every two weeks. Google Local's $19.5k cap can lift, but more money there has brought few bookings, so it mostly holds. "
+    + "Postcards mail around the NJ and CT bases in winter (replies take about seven weeks). Other platforms rise only where one more "
+    + "job costs less than the move and are trimmed where it costs more. Experienced salespeople get up to the 70% target of the "
+    + "leads (they had 46% in November).</p>"
     + "<p><b>Where we stand</b> compares today's bookings for the month with the same day last year and with how that month ended. "
     + "Today's bookings count the software's booked jobs where it has more than Moveboard. "
     + "The pace is in jobs (bookings × the jobs a booking brings). With fewer than 15 bookings at this point last year it is only rough, and the page says so.</p>"
@@ -1529,8 +1534,9 @@
     const d = S.data, has = d.ch.length > 0, op = S.op.rows.length > 0;
     const fold = (k, title, html, open) => '<details class="asp-more asp-op-fold" data-fold="' + k + '"' + (S.folds[k] || open ? " open" : "") + "><summary>" + title + "</summary>" + html + "</details>";
     /* everything the Ad Spend Plan showed, unchanged, under one fold */
-    const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces two things in this older section: Google is the search push '
-      + "(the YouTube money back to search, then more), not a 30% test, and Google Local holds its $19.5k cap.</p>"
+    const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces this older section where they differ: Google is the search push '
+      + "(the YouTube money back to search, then more), not a 30% test; while an area's crews are short the plan pays up to the move's price for a job; "
+      + "postcards mail in winter (this section's own figures leave postcards apart).</p>"
       + plainHtml(d) + keyNumbersHtml() + projectsHtml()
       + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
       + "what one more booking costs, the calculator, the crew pools, the Season 2027 check</summary>"
