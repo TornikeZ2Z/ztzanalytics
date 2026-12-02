@@ -65,10 +65,10 @@
   /* the Operating Plan's marts (src/op_plan.py). The typed crews and floor are NOT a dataset: they come live from /api/_opplan */
   DS.op_month = { table: "mart_opplan_month", cols: ["Month", "Pool", "Crews", "Floor", "Crews Default", "Floor Default", "Pace Rough", "Jobs Need", "Jobs Levers", "Jobs Levers Low", "Jobs Actual",
     "Jobs No Push", "Search Plan", "Search Bookings", "Booked Now", "Booked LY", "Final LY", "Pace", "Book Need", "No Budget", "Angi", "Paid Need", "Desk Rate", "Leads Need", "Leads Have", "Ads", "Ads Now",
-    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY",
+    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY", "Leads Target", "Need Season",
     "Bill", "Contribution", "Profit Target", "Profit Levers", "Crews Typed", "Floor Typed", "Update Date"] };
   DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
-    "Bookings Plan", "Mult", "Why", "Cap"] };
+    "Bookings Plan", "Mult", "Why", "Cap", "Leads Plan"] };
   DS.op_reads = { table: "mart_opplan_reads", cols: ["Pos", "Dept", "Level", "Text", "Metric", "Value"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
@@ -1014,7 +1014,11 @@
     const t = opTyped("floor", m, ""), r = opRow(m, "All"), v = t != null ? t : opDef(r, "Floor");
     return { v, def: opDef(r, "Floor"), typed: t != null, wait: opReady() && num(r.Floor) != null && v !== num(r.Floor) };
   }
+  const OP_SEASON_TARGET = ["2027-05", "2027-06", "2027-07", "2027-08", "2027-09"];   // the Season 2027 plan's jobs (src/op_plan.py)
   function opNeed(m, pool) {
+    if (OP_SEASON_TARGET.includes(m) && num(opRow(m, pool || "All")["Need Season"]) === 1 && !(pool === "All" ? opCrewsAll(m) : opCrews(m, pool)).typed && !opFloor(m).typed) {
+      const v = num(opRow(m, pool || "All")["Jobs Need"]); if (v != null) return v;        // the Season 2027 plan's, unless typed
+    }
     const c = pool === "All" ? opCrewsAll(m) : opCrews(m, pool), f = opFloor(m);
     return c.v == null || f.v == null ? null : c.v * f.v;
   }
@@ -1214,7 +1218,7 @@
       + step("Ads", "ads", kRange(Math.min(...ads), Math.max(...ads)) + " a month in all" + (ev.length ? "; " + ev.join("; ") : ""))
       + step("Price", "price", OP_PRICE_SEASON, "planned");
     return '<section class="asp-pl-card asp-pl-season' + (ms.includes(cur) ? " asp-pl-cur" : "") + '"><div class="asp-pl-mh"><h3>' + esc(mShort(ms[0])) + " – " + esc(mLong(ms[ms.length - 1])) + "</h3></div>"
-      + '<div class="asp-pl-ms"><b>' + int0(need) + " jobs needed</b> · " + (ms.some(m => opDone(m, cur) != null) ? "done and planned ~" : "plan brings ~") + int0(got) + (ly ? " · last year " + int0(ly) : "") + "</div>"
+      + '<div class="asp-pl-ms"><b>' + int0(need) + " jobs: the Season 2027 plan</b> · " + (ms.some(m => opDone(m, cur) != null) ? "done and planned ~" : "plan brings ~") + int0(got) + (ly ? " · last year " + int0(ly) : "") + "</div>"
       + rows + '<ul class="asp-pl-steps">' + steps + '</ul><div class="asp-pl-foot">Ad money ' + bigK(sumOf(ms, m => num(opRow(m, "All").Ads))) + " in all · profit about "
       + bigK(sumOf(ms, m => num(opRow(m, "All")["Profit Levers"]))) + "</div></section>";
   }
@@ -1345,6 +1349,92 @@
       + ovBars(rows, o.k, o.money, o.need, o.t) + "</section>").join("");
     return '<div class="asp-ov"><h2 class="asp-h2">2026 and the plan, month by month</h2><div class="asp-ov-pills" role="group" aria-label="Area">' + pills + "</div>" + keys + body
       + (area === "All" ? ovPlatforms() : '<p class="asp-lead asp-pl-note">Salespeople, marketing money and profit are company-wide: pick All areas to see them.</p>') + "</div>";
+  }
+  /* ---------------------------------------------------------------- the department plan (2 Dec 2026)
+     His words: "our operation plan should be full all inclusive plan for every department - meaning that for example we
+     should tell HR to start hiring 3 crews in january, we should tell marketing to push budgets for this this sources on
+     this this zip codes (maybe in plan we will just show areas ...) with this amounts. then we tell sales to increase to
+     this quantity and so on ... the main thing is to reach the seasonal plan numbers by proper plan". On the first
+     draft: "where are leads from angi, yelp, thumbtack, birdeye, idk every source we have". Every row comes from the
+     plan's own tables, so it follows the hourly update and what is typed under "Your numbers". */
+  const OP_ROSTER_NOW = { "NJ+NY": 9, "PA+DE+MD": 7, "CT+MA+RI": 3 };      // foremen on the roster, 1 Dec 2026 (src/op_plan.py)
+  const OP_HELPERS = 1.7;                                                  // helpers a crew: crews ran 2.7 people in Nov 2026
+  const OP_SHORT = { "NJ+NY": "NJ", "PA+DE+MD": "PA", "CT+MA+RI": "CT" };
+  function deptHtml() {
+    const ms = OP_MONTHS, sc = m => (m >= OP_SEASON_FROM ? " asp-dp-s" : "");
+    const head = "<tr><th></th>" + ms.map(m => '<th class="num' + sc(m) + '">' + esc(mShort(m)) + "</th>").join("") + "</tr>";
+    const row = (label, f) => "<tr><td>" + label + "</td>" + ms.map((m, i) => '<td class="num' + sc(m) + '">' + f(m, i) + "</td>").join("") + "</tr>";
+    const tbl = rows => '<div class="asp-dp-wrap"><table class="asp-dp"><thead>' + head + "</thead><tbody>" + rows + "</tbody></table></div>";
+    const sec = (t, sub, body) => '<section class="asp-ov-row asp-dp-sec"><div class="asp-ov-h"><b>' + t + "</b><span>" + sub + "</span></div>" + body + "</section>";
+    const dash = v => (v ? v : "—");
+    // the target
+    const need = m => opNeed(m, "All"), got = m => opGot(m);
+    const seasonOn = OP_SEASON_TARGET.some(m => num(opRow(m, "All")["Need Season"]) === 1);
+    const target = sec("The target", seasonOn ? "Dec–Apr: crews × jobs a crew · May–Sep: the Season 2027 plan (a month you type crews for uses crews × jobs a crew)" : "crews × jobs a crew", tbl(
+      row("Jobs target", m => int0(need(m))) + row("The plan brings", m => int0(got(m)))
+      + row("Short", m => { const s = (need(m) || 0) - (got(m) || 0); return s > 0.5 ? '<span class="asp-neg">' + int0(s) + "</span>" : "covered"; })));
+    // operations and HR
+    const cr = (m, p) => opCrews(m, p).v || 0, prevC = (i, p) => (i ? cr(ms[i - 1], p) : OP_ROSTER_NOW[p]);
+    const adds = i => OP_POOLS.map(p => [p, cr(ms[i], p) - prevC(i, p)]).filter(x => x[1] > 0.01);
+    const addN = i => (i < ms.length ? adds(i).reduce((t, x) => t + x[1], 0) : 0);
+    const ops = sec("Operations and HR", "HR recruits a month before each start; about " + n1(OP_HELPERS) + " helpers a crew", tbl(
+      row("Crews working", m => n1(opCrewsAll(m).v))
+      + row("New crews start", (m, i) => { const a = adds(i); return a.length ? '<span class="asp-dp-wr">' + a.map(([p, d]) => OP_SHORT[p] + " +" + n1(d)).join(" ") + "</span>" : "—"; })
+      + row("HR recruits foremen", (m, i) => dash(addN(i + 1) ? n1(addN(i + 1)) : ""))
+      + row("Helpers to hire", (m, i) => dash(addN(i) ? int0(addN(i) * OP_HELPERS) : ""))
+      + row("Jobs a crew (plan)", m => { const c = opCrewsAll(m).v; return c ? n1(got(m) / c) : "—"; })));
+    // sales
+    const dk = i => (i >= 0 && i < ms.length ? opDesk(ms[i]).v || 0 : 0), dAdd = i => (i ? Math.max(0, dk(i) - dk(i - 1)) : 0);
+    const sales = sec("Sales", "70% of leads to experienced salespeople, Angi and overflow to the new ones; book at least 17.2% (the Season 2027 plan)", tbl(
+      row("Salespeople", (m, i) => int0(dk(i)))
+      + row("New salespeople start", (m, i) => dash(dAdd(i) ? "+" + int0(dAdd(i)) : ""))
+      + row("HR recruits salespeople", (m, i) => dash(i + 1 < ms.length && dAdd(i + 1) ? int0(dAdd(i + 1)) : ""))
+      + row("Leads each a month", (m, i) => { const L = num(opRow(m, "All")["Leads All"]); return L != null && dk(i) ? int0(L / dk(i)) : "—"; })));
+    // marketing: every source
+    const by = {};
+    S.op.ads.forEach(a => {
+      const k = a.Platform, x = by[k] = by[k] || { m: {}, sp: 0, free: true, now: 0, ld: 0 };
+      x.now += num(a["Spend Now"]) || 0; x.ld += num(a["Leads Plan"]) || 0;
+      const c = x.m[a.Month] = x.m[a.Month] || { s: 0, l: 0, b: 0, area: {} };
+      const s = num(a["Spend Plan"]) || 0;
+      c.s += s; c.l += num(a["Leads Plan"]) || 0; c.b += num(a["Bookings Plan"]) || 0;
+      if (a.Pool) c.area[a.Pool] = (c.area[a.Pool] || 0) + s;
+      x.sp += s; if (s > 0) x.free = false;
+    });
+    const srcs = Object.keys(by).sort((a, b) => (by[a].free - by[b].free) || (by[b].sp - by[a].sp) || (a < b ? -1 : 1));
+    const paid = srcs.filter(k => !by[k].free && by[k].sp >= 500);
+    const free = srcs.filter(k => by[k].free && !(by[k].now > 0) && by[k].ld >= 1);               // no ad money and leads
+    const stopped = srcs.filter(k => (by[k].free && by[k].now > 0) || (!by[k].free && by[k].sp < 500)).filter(k => by[k].now > 0);
+    const per = (k, set, f) => { const xs = set.map(m => by[k].m[m]).filter(Boolean); return xs.length ? xs.reduce((t, c) => t + f(c), 0) / set.length : 0; };
+    const W = ms.filter(m => m < OP_SEASON_FROM), Se = ms.filter(m => m >= OP_SEASON_FROM);
+    const srcRow = k => {
+      const cell = set => { const s = per(k, set, c => c.s), l = per(k, set, c => c.l), b = per(k, set, c => c.b);
+        return "<td class=\"num\">" + (by[k].free ? "—" : kk(s)) + '</td><td class="num">' + int0(l) + '</td><td class="num">' + (l ? pct(b / l) : "—") + '</td><td class="num">' + int0(b) + "</td>"; };
+      const ar = Se.reduce((o, m) => { const a = (by[k].m[m] || {}).area || {}; OP_POOLS.forEach(p => { o[p] = (o[p] || 0) + (a[p] || 0) / Se.length; }); return o; }, {});
+      const where = by[k].free ? "no ad money" : OP_POOLS.some(p => ar[p] > 50) ? OP_POOLS.map(p => OP_SHORT[p] + " " + kk(ar[p])).join(" · ") : "not by state";
+      return "<tr><td>" + esc(platName(k)) + "</td>" + cell(W) + cell(Se) + "<td>" + esc(where) + "</td></tr>";
+    };
+    const tot = set => { const s = set.reduce((t, m) => t + (num(opRow(m, "All").Ads) || 0), 0) / set.length, l = set.reduce((t, m) => t + (num(opRow(m, "All")["Leads All"]) || 0), 0) / set.length;
+      const b = srcs.reduce((t, k) => t + per(k, set, c => c.b), 0);
+      return "<td class=\"num\"><b>" + kk(s) + '</b></td><td class="num"><b>' + int0(l) + '</b></td><td class="num"><b>' + (l ? pct(b / l) : "") + '</b></td><td class="num"><b>' + int0(b) + "</b></td>"; };
+    const srcTbl = '<div class="asp-dp-wrap"><table class="asp-dp asp-dp-src"><thead><tr><th rowspan="2">Source</th><th colspan="4" class="num">' + esc(mRange(W)) + ', a month</th><th colspan="4" class="num asp-dp-s">'
+      + esc(mRange(Se)) + ', a month</th><th rowspan="2">Where the money goes, ' + esc(mRange(Se)) + '</th></tr><tr><th class="num">Money</th><th class="num">Leads</th><th class="num">Book</th><th class="num">Bookings</th>'
+      + '<th class="num asp-dp-s">Money</th><th class="num asp-dp-s">Leads</th><th class="num asp-dp-s">Book</th><th class="num asp-dp-s">Bookings</th></tr></thead><tbody>'
+      + paid.map(srcRow).join("") + free.map(srcRow).join("") + "<tr><td><b>All sources</b></td>" + tot(W) + tot(Se) + "<td></td></tr></tbody></table></div>"
+      + (stopped.length ? '<p class="asp-lead asp-pl-note">Stopped: ' + esc(listAnd(stopped.map(platName))) + " (they brought no bookings for the money). Google counts its organic leads too: we can't split them from the ads.</p>" : "");
+    const lt = m => num(opRow(m, "All")["Leads Target"]);
+    const mkt = sec("Marketing", "every source; the money rises only while one more job costs less than the move; ZIP codes go on a separate page", srcTbl + tbl(
+      row("Money, all sources", m => kk(num(opRow(m, "All").Ads)))
+      + paid.slice(0, 8).map(k => row("&nbsp;&nbsp;" + esc(platName(k)), m => kk((by[k].m[m] || {}).s || 0))).join("")
+      + row("Leads, the plan", m => int0(num(opRow(m, "All")["Leads All"])))
+      + (ms.some(m => lt(m) != null) ? row("Leads, the Season 2027 plan", m => (lt(m) != null ? int0(lt(m)) : "")) : "")));
+    // price and finance
+    const price = sec("Price", "planned, not live", tbl(row("Step", m => (OP_PRICE[m] ? '<span class="asp-dp-txt">' + esc(OP_PRICE[m]) + "</span>" : m === "2027-06" ? '<span class="asp-dp-txt">Prices up where crews are full</span>' : ""))));
+    const fin = sec("Finance", "the plan's profit: jobs × the month's bill at 69%, less $500 a job, ads and $69k overhead", tbl(
+      row("Revenue", m => bigK((got(m) || 0) * (num(opRow(m, "All").Bill) || 0)))
+      + row("Marketing", m => kk(num(opRow(m, "All").Ads)))
+      + row("Profit", m => kk(num(opRow(m, "All")["Profit Levers"])))));
+    return '<div class="asp-dp-all"><h2 class="asp-h2">What each department does, month by month</h2>' + target + ops + sales + mkt + price + fin + "</div>";
   }
   function bindOverview(host) {
     host.querySelectorAll("[data-ova]").forEach(b => {
@@ -1544,7 +1634,7 @@
       : '<p class="asp-lead">The Ad Spend Plan\'s numbers aren\'t ready. They are rebuilt with the hourly data run.</p>';
     const cur = op ? opCur() : null;
     host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap)
-      + (op ? verdictHtml(cur) + overviewHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
+      + (op ? verdictHtml(cur) + overviewHtml() + deptHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
           + '<h2 class="asp-h2">The detail</h2>'
           + fold("stand", "This month by area: where the bookings stand", standHtml())
           + fold("pool", "Every month and area in numbers", opPoolHtml()) + fold("ads", "Ad money per platform and state", opAdsHtml())
@@ -1778,6 +1868,22 @@
       /* the plan, read like a plan (2 Dec 2026) */
       ".asp-pl-verdict{font-size:16px;line-height:1.6;max-width:120ch}",
       ".asp-ov{margin:16px 0 6px}",
+      ".asp-dp-all{margin:18px 0 6px}",
+      ".asp-dp-wrap{overflow-x:auto;margin:6px 0 4px}",
+      ".asp-dp{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;table-layout:fixed}",
+      ".asp-dp th:first-child,.asp-dp td:first-child{width:180px}",
+      ".asp-dp-src{table-layout:auto}",
+      ".asp-dp-src th:first-child,.asp-dp-src td:first-child{width:auto}",
+      ".asp-dp td{overflow:hidden;text-overflow:ellipsis}",
+      ".asp-dp th,.asp-dp td{padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap;color:var(--ink)}",
+      ".asp-dp th{color:var(--muted);font-weight:600;text-align:left}",
+      ".asp-dp td:first-child,.asp-dp th:first-child{color:var(--muted);text-align:left;position:sticky;left:0;background:var(--panel)}",
+      ".asp-dp .num{text-align:right}",
+      ".asp-dp .asp-dp-s{background:var(--panel-2)}",
+      ".asp-dp-txt{white-space:normal;display:inline-block;min-width:110px;text-align:left;color:var(--ink)}",
+      ".asp-dp-wr{white-space:normal;display:inline-block}",
+      ".asp-dp-src td:last-child{color:var(--muted);white-space:normal;min-width:160px}",
+      ".asp-neg{color:var(--neg);font-weight:700}",
       ".asp-ov-pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}",
       ".asp-ov-pill{font:inherit;font-size:13px;padding:5px 14px;border-radius:999px;border:1px solid var(--line-2);background:var(--panel);color:var(--ink);cursor:pointer}",
       ".asp-ov-pill.on{border-color:var(--blue);color:var(--blue);font-weight:800}",
