@@ -33,11 +33,13 @@
     };
   }
   // what the customer NAMED on the call (13 Nov 2026, ZTZ-74 point 2; src/source_said.py): the family, how it
-  // was found (asked / mentioned) and the call's time -- never the words
+  // was found (asked / mentioned) and the call's time -- never the words. 2 Dec 2026: who read it (the AI reader or
+  // keywords), how sure, and the source the call corrected the lead to in the marketing numbers (mart_source_lead)
   if (window.RS && RS.DATASETS && !RS.DATASETS.source_said) {
     RS.DATASETS.source_said = {
       table: "mart_source_said",
-      cols: ["Job No", "Said Source", "Basis", "Call At", "Calls Checked", "Tracked Source", "Agrees"],
+      cols: ["Job No", "Said Source", "Basis", "Call At", "Calls Checked", "Tracked Source", "Agrees",
+             "Method", "Confidence", "Decided By", "Corrected Source"],
     };
   }
   if (window.RS && RS.DATASETS && !RS.DATASETS.source_trace_moveboard) {
@@ -750,7 +752,7 @@ registerPage({
 
     /* ---------------- ON THE CALL (13 Nov 2026, ZTZ-74 point 2) ----------------
        His ask: "find the source from the transcript and add it to Source Trace"; his pick: keyword search.
-       src/source_said.py reads each lead's first two calls: the customer's answer when a rep asks how they
+       src/source_said.py reads each lead's first three calls: the customer's answer when a rep asks how they
        heard about us ("asked"), else the first source they name ("mentioned"). It decides nothing here --
        it sits beside the decided source, and says whether the two agree. */
     let SAID = null;
@@ -760,13 +762,17 @@ registerPage({
       catch (e) { SAID = new Map(); SAID.failed = true; }
       return SAID;
     }
-    const famOf = v => /post\s*card/i.test(String(v)) ? "Post Card" : /^yelp\b/i.test(String(v)) ? "Yelp" : String(v || "—").trim();
-    // src/source_said.py agrees(), against the source THIS trace shows
+    const famOf = v => /post\s*card/i.test(String(v)) ? "Post Card" : /\byelp\b/i.test(String(v)) ? "Yelp" : String(v || "—").trim();
+    // src/source_said.py agrees(), against the source THIS trace shows (2 Dec 2026: "online" / "your website" fit
+    // every online source -- they cannot contradict one; ChatGPT covers Gemini)
+    const SAID_PLACEHOLDER = ["Moveboard", "Other", "(no source)", "—", ""];
+    const SAID_OFFLINE = ["Post Card", "Recommended", "Returned Customer", "Saw a truck"];
     function saidAgrees(said, tracked) {
       const t = famOf(tracked);
       if (said === t) return true;
       if (said === "Google") return t === "Google" || t === "Google Local" || /^search /i.test(t);
-      if (said === "Online search") return ["Google", "Google Local", "Website", "Bing"].includes(t) || /^search /i.test(t);
+      if (said === "Online search" || said === "Website") return !SAID_PLACEHOLDER.includes(t) && !SAID_OFFLINE.includes(t);
+      if (said === "ChatGPT") return t === "ChatGPT" || t === "Gemini";
       if (said === "Meta") return ["Meta", "Meta Referral", "Facebook", "Instagram"].includes(t);
       return false;
     }
@@ -779,9 +785,14 @@ registerPage({
       if (!has(x["Said Source"])) return `<div class="strc-said strc-said-mute"><b>On the call</b> · the customer did not name a source (${n} call${n === 1 ? "" : "s"} checked)</div>`;
       const ok = saidAgrees(x["Said Source"], finalSrc);
       const when = String(x["Call At"] || "").slice(0, 10);
+      const how = x.Method === "AI" ? (x.Confidence && x.Confidence !== "high" ? " · read by AI, " + RSC.esc(x.Confidence) + " confidence" : " · read by AI")
+        : " · found by keywords";
+      // the call's correction lives in the marketing numbers (mart_source_lead), not in this trace's ladder
+      const fixed = has(x["Corrected Source"])
+        ? `<span class="rs-pill info">counted as ${RSC.esc(x["Corrected Source"])} in Source Analysis and the planners</span>` : "";
       return `<div class="strc-said"><b>On the call</b> the customer said <b class="sv">${RSC.esc(x["Said Source"])}</b>`
-        + `<span class="strc-mini">${x.Basis === "asked" ? "answering how they heard about us" : "mentioned on the call"}${when ? " · call " + RSC.esc(when) : ""}</span>`
-        + `<span class="rs-pill ${ok ? "ok" : "warn"}">${ok ? "agrees with the source above" : "differs from " + RSC.esc(show(finalSrc))}</span></div>`;
+        + `<span class="strc-mini">${x.Basis === "asked" ? "answering how they heard about us" : "mentioned on the call"}${when ? " · call " + RSC.esc(when) : ""}${how}</span>`
+        + `<span class="rs-pill ${ok ? "ok" : "warn"}">${ok ? "agrees with the source above" : "differs from " + RSC.esc(show(finalSrc))}</span>${fixed}</div>`;
     }
 
     /* ---------------- CLOSING trace (Request # grain) ---------------- */

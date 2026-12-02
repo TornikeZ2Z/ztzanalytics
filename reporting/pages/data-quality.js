@@ -35,6 +35,8 @@ registerPage({
       { key: "coverage", label: "Calendar Coverage", render: (window.DQ_SUB || {}).coverage },
       { key: "consistency", label: "Request # Consistency", render: (window.DQ_SUB || {}).consistency },
       { key: "mfissues", label: "Issues in Money Flow", render: (window.DQ_SUB || {}).mfissues },
+      // 2 Dec 2026: what customers said about how they found us vs the lead's source (pages/source-on-call.js)
+      { key: "srccall", label: "Source on the call", render: (window.DQ_SUB || {}).srccall },
     ];
     // ZTZ-80: the hub's own head on top, then the tabs; each tab's head is that view's title,
     // a size down (rs.css .rs-hub .rs-hub-host), the same as the Reviews and Job Control hubs
