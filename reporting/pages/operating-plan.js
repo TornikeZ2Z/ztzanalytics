@@ -64,7 +64,7 @@
   DS.ap_kpi = { table: "mart_adplan_kpi", cols: ["Company", "Month", "Kpi", "Kind", "Value", "Partial", "Basis", "Update Date"] };
   /* the Operating Plan's marts (src/op_plan.py). The typed crews and floor are NOT a dataset: they come live from /api/_opplan */
   DS.op_month = { table: "mart_opplan_month", cols: ["Month", "Pool", "Crews", "Floor", "Crews Default", "Floor Default", "Pace Rough", "Jobs Need", "Jobs Levers", "Jobs Levers Low", "Jobs Actual",
-    "Booked Now", "Booked LY", "Final LY", "Pace", "Book Need", "No Budget", "Angi", "Paid Need", "Desk Rate", "Leads Need", "Leads Have", "Ads", "Ads Now",
+    "Jobs No Push", "Search Plan", "Search Bookings", "Booked Now", "Booked LY", "Final LY", "Pace", "Book Need", "No Budget", "Angi", "Paid Need", "Desk Rate", "Leads Need", "Leads Have", "Ads", "Ads Now",
     "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY",
     "Bill", "Contribution", "Profit Target", "Profit Levers", "Crews Typed", "Floor Typed", "Update Date"] };
   DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
@@ -948,7 +948,18 @@
     + "year's same month at this year's level), Angi as it is, and paid leads at the sales desk's booking rate. Experienced salespeople "
     + "get leads first, up to 300 each; newer salespeople book at 55–80% of their rate. Ad money goes up in a platform and state only "
     + "while the next booking costs less than it is worth. The low case uses November's lower booking rate.</p>"
+    + "<p><b>The Google search push</b> (2 December 2026): from September Google moved our money from search ads to YouTube (November: "
+    + "$13.2k on YouTube, $1.1k on search), and YouTube brings almost no leads. Our ads show for only 16–28% of the mover searches in "
+    + "NJ, PA, DE and CT. When search had money, each $1k brought 14–20 leads and 2–4 bookings. So the plan moves the YouTube money back "
+    + "to search and raises search month by month. Google's base is today's Google through the year, without the lift last year's "
+    + "search money gave; search adds its bookings on top, fewer for each extra $1k as it grows, and they need salespeople like any "
+    + "lead. This month the push counts only from a week on, the time to move the money. “Without the push” is the same plan with "
+    + "Google left as it is.</p>"
+    + "<p><b>Held back on purpose:</b> Google Local stays at its $19.5k cap (its leads barely grew when its money doubled); winter "
+    + "postcards count only today's trickle of replies (no mailings); experienced salespeople get up to the 70% target of the leads, "
+    + "not all of them (they had 46% in November).</p>"
     + "<p><b>Where we stand</b> compares today's bookings for the month with the same day last year and with how that month ended. "
+    + "Today's bookings count the software's booked jobs where it has more than Moveboard. "
     + "The pace is in jobs (bookings × the jobs a booking brings). With fewer than 15 bookings at this point last year it is only rough, and the page says so.</p>"
     + "<p><b>Salespeople</b> are your number, typed like the crews: 9 now, rising to 18 by April unless you type otherwise. New salespeople "
     + "start in the month the number rises and book at 55–80% of an experienced salesperson's rate for their first year. Booking rates are "
@@ -1060,7 +1071,7 @@
     const b = i ? adMap(OP_MONTHS[i - 1], "Spend Plan") : adMap(m, "Spend Now"), a = adMap(m, "Spend Plan");
     const more = [], less = [], stop = [], start = [];
     let capNote = false;
-    [...new Set(Object.keys(a).concat(Object.keys(b)))].sort().forEach(p => {
+    [...new Set(Object.keys(a).concat(Object.keys(b)))].filter(p => p !== "Google").sort().forEach(p => {
       const x = a[p] || { t: 0, st: {}, test: [] }, y = b[p] || { t: 0, st: {} };
       if (y.t >= 100 && x.t < 50) { stop.push(platName(p)); return; }
       if (y.t < 50 && x.t >= 100) { start.push({ d: x.t, s: platName(p) + " " + moneyK(x.t) }); return; }
@@ -1074,7 +1085,21 @@
       } else if (d <= -1000) less.push({ d: -d, s: platName(p) + " −" + moneyK(-d) });
     });
     const by = xs => xs.sort((u, v) => v.d - u.d).map(x => x.s);
-    return { more: by(more), less: by(less), stop, start: by(start), capNote, total: Object.values(a).reduce((s, x) => s + x.t, 0) };
+    return { more: by(more), less: by(less), stop, start: by(start), capNote, total: Object.values(a).reduce((s, x) => s + x.t, 0),
+      google: !!searchLine(m, i) };
+  }
+  /* the Google search push (2 Dec 2026): the first month moves the YouTube money back to search; later months say
+     where search goes and what it adds */
+  function searchLine(m, i) {
+    const r = opRow(m, "All"), sp = num(r["Search Plan"]), bk = num(r["Search Bookings"]);
+    if (sp == null) return null;
+    const yt = opRead("youtube_now"), sn = opRead("search_now");
+    const add = bk ? " (about +" + int0(bk) + " bookings a month)" : "";
+    if (!i) return (yt != null && sn != null && yt > sn ? "Google: move the " + kk(yt) + " a month now on YouTube to search ads; search " + kk(sn) + " → " + kk(sp)
+      : "Google search " + kk(sp)) + add;
+    const pv = num(opRow(OP_MONTHS[i - 1], "All")["Search Plan"]);
+    if (pv != null && Math.abs(sp - pv) >= 1000) return "Google search " + (sp > pv ? "up " : "down ") + kk(Math.abs(sp - pv)) + " to " + kk(sp) + add;
+    return null;
   }
   function adLines(c) {
     const out = [];
@@ -1082,7 +1107,7 @@
     if (c.less.length) out.push("Less: " + c.less.join(", "));
     if (c.stop.length) out.push("Stop: " + listAnd(c.stop));
     if (c.start.length) out.push("Start: " + c.start.join(", "));
-    if (!out.length) out.push("Ad money stays at about " + kk(c.total) + " a month");
+    if (!out.length) out.push((c.google ? "The rest stays as it is: " : "Ad money stays at about ") + kk(c.total) + " a month" + (c.google ? " in all" : ""));
     return out;
   }
   function crewLines(m, i) {
@@ -1118,9 +1143,13 @@
     const flTxt = floorSpan(ms);
     const each = ms.map(m => { const L = num(opRow(m, "All")["Leads All"]), dv = opDesk(m).v; return L != null && dv ? L / dv : null; }).filter(v => v != null);
     const most = each.length ? Math.max(...each) : null;
+    const np = ms.every(m => num(opRow(m, "All")["Jobs No Push"]) != null) ? sumOf(ms, m => num(opRow(m, "All")["Jobs No Push"])) : null;
+    const pk = Math.max(0, ...ms.map(m => num(opRow(m, "All")["Search Plan"]) || 0));
+    const push = np != null && pk ? "With Google search pushed (the YouTube money back to search, then up to " + kk(pk) + " a month) the plan brings about <b>" + int0(got) + "</b>"
+      + (ly ? ", against last year's " + int0(ly) : "") + " and about " + int0(np) + " without the push"
+      : "The plan brings about <b>" + int0(got) + "</b>" + (ly ? (got >= ly ? ", more than last year's " : ", against last year's ") + int0(ly) : "");
     const s1 = "From " + esc(mLong(ms[0]).split(" ")[0]) + " to " + esc(mLong(ms[ms.length - 1])) + " your crews need <b>" + int0(need) + " jobs</b>. "
-      + "The plan brings about <b>" + int0(got) + "</b>" + (ly ? (got >= ly ? ", more than last year's " : ", against last year's ") + int0(ly) : "")
-      + ", which is about <b>" + n1(per) + " jobs a crew</b> against the " + flTxt + " you plan.";
+      + push + ": about <b>" + n1(per) + " jobs a crew</b> against the " + flTxt + " you plan.";
     const s2 = most == null ? "" : most < 240
       ? " Leads are what's short, not salespeople: each salesperson gets about " + int0(Math.min(...each)) + (Math.round(Math.min(...each)) === Math.round(most) ? "" : "–" + int0(most)) + " leads a month, against a full 300."
       : most <= 300 ? " The desk is close to full: up to " + int0(most) + " leads a salesperson against a full 300."
@@ -1135,12 +1164,15 @@
     const crewsS = sumOf(Se, m => opCrewsAll(m).v), perS = crewsS ? sumOf(Se, m => opGot(m)) / crewsS : null;
     const d0 = opDesk(OP_MONTHS[0]).v, d1 = Math.max(...OP_MONTHS.map(m => opDesk(m).v || 0));
     const ads = m => num(opRow(m, "All").Ads) || 0, aw = W.map(ads), as = Ap.map(ads);
+    const sp = m => num(opRow(m, "All")["Search Plan"]), sw = W.map(sp).filter(v => v != null), ss = Se.map(sp).filter(v => v != null), sn = opRead("search_now");
     const tile = (k, v, sub) => '<div class="asp-pl-kpi"><div class="asp-pl-k">' + k + '</div><div class="asp-pl-v">' + v + '</div><div class="asp-pl-s">' + sub + "</div></div>";
     return '<div class="asp-pl-kpis">'
       + tile("Crews", n1(c0) + " → " + n1(c1), esc(mShort(OP_MONTHS[0])) + " → Apr, your plan")
       + tile("Jobs a crew the plan brings", "~" + n1(perW) + " · ~" + n1(perS), mRange(W) + " · " + mRange(Se) + " (you plan " + floorSpan(OP_MONTHS) + ")")
       + tile("Salespeople", int0(d0) + " → " + int0(d1), "your number: type it below")
-      + tile("Ad money a month", kRange(Math.min(...aw), Math.max(...aw)), "winter; " + kRange(Math.min(...as), Math.max(...as)) + " from April")
+      + (sw.length && sn != null
+        ? tile("Google search a month", kk(sn) + " → " + kk(Math.max(...sw)), "now → this winter; " + kk(Math.max(...ss.concat([0]))) + " in the season · all ads " + kRange(Math.min(...aw), Math.max(...aw)) + " in winter")
+        : tile("Ad money a month", kRange(Math.min(...aw), Math.max(...aw)), "winter; " + kRange(Math.min(...as), Math.max(...as)) + " from April"))
       + "</div>";
   }
 
@@ -1184,6 +1216,7 @@
     const ad = adChanges(m, i);
     const steps = crewLines(m, i).map(t => step("Crews", "ops", t)).join("")
       + salesLines(m, i, cur).map(t => step("Sales", "sales", t)).join("")
+      + (searchLine(m, i) ? step("Ads", "ads", searchLine(m, i)) : "")
       + adLines(ad).map(t => step("Ads", "ads", t)).join("")
       + (OP_PRICE[m] ? step("Price", "price", OP_PRICE[m], "planned") : "");
     const foot = '<div class="asp-pl-foot">Ad money ' + kk(num(r.Ads)) + " · profit about " + kk(num(r["Profit Levers"])) + "</div>";
@@ -1198,6 +1231,7 @@
     const rows = ms.map(m => '<div class="asp-pl-sr"><span>' + esc(mShort(m)) + "</span>" + fillBar(gotOr(m) || 0, opNeed(m, "All"))
       + "<span>" + (opDone(m, cur) != null ? "" : "~") + int0(gotOr(m)) + " of " + int0(opNeed(m, "All")) + "</span></div>").join("");
     const ads = ms.map(m => num(opRow(m, "All").Ads) || 0), crews = ms.map(m => opCrewsAll(m).v || 0);
+    const srch = ms.map(m => num(opRow(m, "All")["Search Plan"])).filter(v => v != null), sbk = ms.map(m => num(opRow(m, "All")["Search Bookings"]) || 0);
     const ev = [];
     ms.forEach(m => {
       const c = adChanges(m, OP_MONTHS.indexOf(m));
@@ -1210,7 +1244,8 @@
     const steps = step("Crews", "ops", (Math.min(...crews) === Math.max(...crews) ? n1(crews[0]) : n1(Math.min(...crews)) + "–" + n1(Math.max(...crews))) + " crews at "
       + (Math.min(...fl) === Math.max(...fl) ? n1(fl[0]) : n1(Math.min(...fl)) + "–" + n1(Math.max(...fl))) + " jobs a crew; the plan brings ~" + (crewSum ? n1(got / crewSum) : "—") + " a crew")
       + (L.length ? step("Sales", "sales", int0(Math.max(...dk)) + " salespeople, ~" + int0(Math.min(...L)) + "–" + int0(Math.max(...L)) + " leads each") : "")
-      + step("Ads", "ads", kRange(Math.min(...ads), Math.max(...ads)) + " a month" + (ev.length ? "; " + ev.join("; ") : ""))
+      + (srch.length ? step("Ads", "ads", "Google search " + kRange(Math.min(...srch), Math.max(...srch)) + " a month (about +" + int0(Math.min(...sbk)) + "–" + int0(Math.max(...sbk)) + " bookings a month)") : "")
+      + step("Ads", "ads", kRange(Math.min(...ads), Math.max(...ads)) + " a month in all" + (ev.length ? "; " + ev.join("; ") : ""))
       + step("Price", "price", OP_PRICE_SEASON, "planned");
     return '<section class="asp-pl-card asp-pl-season' + (ms.includes(cur) ? " asp-pl-cur" : "") + '"><div class="asp-pl-mh"><h3>' + esc(mShort(ms[0])) + " – " + esc(mLong(ms[ms.length - 1])) + "</h3></div>"
       + '<div class="asp-pl-ms"><b>' + int0(need) + " jobs needed</b> · " + (ms.some(m => opDone(m, cur) != null) ? "done and planned ~" : "plan brings ~") + int0(got) + (ly ? " · last year " + int0(ly) : "") + "</div>"
@@ -1414,7 +1449,9 @@
     const d = S.data, has = d.ch.length > 0, op = S.op.rows.length > 0;
     const fold = (k, title, html, open) => '<details class="asp-more asp-op-fold" data-fold="' + k + '"' + (S.folds[k] || open ? " open" : "") + "><summary>" + title + "</summary>" + html + "</details>";
     /* everything the Ad Spend Plan showed, unchanged, under one fold */
-    const mkt = has ? plainHtml(d) + keyNumbersHtml() + projectsHtml()
+    const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces two things in this older section: Google is the search push '
+      + "(the YouTube money back to search, then more), not a 30% test, and Google Local holds its $19.5k cap.</p>"
+      + plainHtml(d) + keyNumbersHtml() + projectsHtml()
       + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
       + "what one more booking costs, the calculator, the crew pools, the Season 2027 check</summary>"
       + navHtml() + answerHtml(d) + movesHtml(d) + sourcesHtml() + seasonHtml() + whatifHtml() + poolsHtml(d) + gridHtml(d) + tableHtml(d.ch) + "</details>"

@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="fa5016a2ba92da3a2def6bee16a26e0142a861ca">
+<meta name="ztz-ref" content="43ffc347bf3ea76b8b55c768c1c09b269ec6bb9c">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -331,12 +331,14 @@ const GROUP_OVERRIDE = {
   // Logistics
   "log-foreman": "logistics", "log-packing": "logistics",
   // Financial
-  "fin-revenue": "financial", "fin-rr": "financial", "financial-overview": "financial", "month-outlook": "financial", "job-pnl": "financial", "flat-rate": "financial", "subscriptions": "financial", "fixed-costs": "financial", "pre-payroll": "retired" /* 1 Dec 2026: the closing sheet it checked stopped 22 Nov (the app has no such check; crew pay is frozen at finalize); opened once by others in 30 days */, "salaries": "migrated", "branch-owner": "financial", "bo-salary": "different", "crew-pay-compare": "different", "straight-vs-local": "retired" /* 1 Dec 2026: unused */, "cl-analysis": "financial", "postcard-purchases": "financial", "postcard-expenditure": "logistics", "money-flow": "migrated", "day-closing": "migrated", "ld-planning": "logistics" /* 1 Dec 2026: back -- the app has had no long-distance trips yet (Software chat) */, "foreman-closings": "migrated",
+  "fin-revenue": "financial", "fin-rr": "financial", "financial-overview": "financial", "month-outlook": "financial", "job-pnl": "financial", "flat-rate": "financial", "subscriptions": "financial", "fixed-costs": "financial", "pre-payroll": "retired" /* 1 Dec 2026: the closing sheet it checked stopped 22 Nov (the app has no such check; crew pay is frozen at finalize); opened once by others in 30 days */, "salaries": "migrated", "branch-owner": "financial", "bo-salary": "different", "crew-pay-compare": "retired" /* 2 Dec 2026 (ZTZ-205, his pick): crew pay is worked out in the app at finalize now; 2 opens by others in 30 days */, "truck-economics": "retired" /* 2 Dec 2026 (ZTZ-205, his pick): a one-off; 1 open by others in 30 days */, "straight-vs-local": "retired" /* 1 Dec 2026: unused */, "cl-analysis": "financial", "postcard-purchases": "financial", "postcard-expenditure": "logistics", "money-flow": "migrated", "day-closing": "migrated", "ld-planning": "logistics" /* 1 Dec 2026: back -- the app has had no long-distance trips yet (Software chat) */, "foreman-closings": "migrated",
   "fuel-control": "logistics",
   "crew-salaries": "logistics",
   // 1 Dec 2026 (his ask, "if the page is not really used - retire it"): opened by others 3 and 2 times in 60 days,
   // so they moved to the owner-only "Retired" group (and out of the Job Control hub)
   "packing-control": "retired", "foreman-late": "retired",
+  // 2 Dec 2026 (ZTZ-205, his pick): Truck Control left the Job Control hub too -- nobody but the owner ever opened it
+  "truck-control": "retired",
   "foreman-assessment": "migrated",
   // (My Survey, hr-my-questionnaire, removed 2026-09-23: surveys are answered by emailed link)
   "hr-questionnaire": "hr", "hr-directory": "hr",
@@ -346,8 +348,10 @@ const GROUP_OVERRIDE = {
   "cleanup": "customer-service", "claims-analysis": "customer-service", "reviews-cases": "customer-service",
   // QUALITY TEAM (group key reviews; renamed 10 Nov): Reviews (one page, tabs), Customer Survey,
   // Birdeye Send-outs
-  "review-performance": "reviews", "rev-production": "reviews", "reviews-reminders": "reviews",
-  "response-analysis": "reviews", "review-settings": "reviews", "surveys": ["reviews", "marketing-automations"],
+  // 2 Dec 2026 (ZTZ-205, his pick): Reminders (the send log) and Review URLs and Reasons retired with the foreman
+  // review-reminder bot they ran, switched off that day; ziptozip.app builds the new reminders
+  "review-performance": "reviews", "rev-production": "reviews", "reviews-reminders": "retired",
+  "response-analysis": "reviews", "review-settings": "retired", "surveys": ["reviews", "marketing-automations"],
   // Tako's two maps (10 Nov 2026, ZTZ-56 / ZTZ-57)
   // the Competitor Map is listed under Marketing too (12 Nov, ZTZ-68, his pick): its Content gaps tab is Sophie's
   "review-map": "reviews", "competitor-map": ["reviews", "marketing"],
@@ -477,19 +481,21 @@ const PLANNED = [];  // all 16 General Overview pages are built
    `subnav: false` = one sidebar item, the views switch on the page (his mockup). */
 const MERGED = [
   { id: "job-control", group: "logistics", title: "Job Control", icon: "clipboard", subnav: false,
-    sub: "Fuel and trucks, foreman by foreman.",
+    sub: "Fleet-card fuel, foreman by foreman.",
     // 1 Dec 2026: Packing Control and Late Arrivals left the hub for the owner-only "Retired" group (opened by
     // others 3 and 2 times in 60 days). Putting a pair back here and its GROUP_OVERRIDE to "logistics" restores it.
-    tabs: [["fuel-control", "Fuel Control"], ["truck-control", "Truck Control"]] },
+    // 2 Dec 2026 (ZTZ-205): Truck Control followed (never opened by anyone but the owner). To bring it back, put
+    // ["truck-control", "Truck Control"] back here and delete its GROUP_OVERRIDE line.
+    tabs: [["fuel-control", "Fuel Control"]] },
   /* REVIEWS (Quality Team, 10 Nov 2026, his pick from the usage-based proposal): the review pages
      as one sidebar entry. Promised Reviews ALSO stays its own entry in Marketing Automations: a
      tab whose page belongs to another group too is shown there as itself (buildNav), and opening
      it from there renders it alone unless the user holds it through Quality Team (navigate). */
   { id: "quality-reviews", group: "reviews", title: "Reviews", icon: "star", subnav: false,
-    sub: "Reviews by foreman, why jobs got none, reminders and the reviews customers promised.",
+    sub: "Reviews by foreman, why jobs got none and the reviews customers promised.",
+    // 2 Dec 2026 (ZTZ-205): Reminders and Settings left for the owner-only "Retired" group with the reminder bot
     tabs: [["review-performance", "Performance"], ["response-analysis", "Reasons"],
-           ["reviews-reminders", "Reminders"], ["promised-reviews", "Promised"], ["review-settings", "Settings"],
-           ["review-map", "Review Map"]] },
+           ["promised-reviews", "Promised"], ["review-map", "Review Map"]] },
 ];
 const MERGED_BY_TAB = {};
 MERGED.forEach(m => m.tabs.forEach(([tid]) => MERGED_BY_TAB[tid] = m));
@@ -1557,8 +1563,8 @@ const SEARCH_ALIASES = {
   // Human Resources
   "hr-questionnaire": "team surveys hr human resources questionnaire survey company wide feedback poll questions results",
   "hr-directory": "team directory people staff back office crew org employees roster emails",
-  "quality-reviews": "reviews quality team foreman performance reasons why no review reminders promised settings links",
-  "job-control": "job control fuel control truck control wex fleet card swipes gas diesel rental card queue",
+  "quality-reviews": "reviews quality team foreman performance reasons why no review promised map",
+  "job-control": "job control fuel control wex fleet card swipes gas diesel rental card queue",
   // Company Overview
   "monthly-report": "monthly report month review presentation ppt slides jobs done vs hours worked jobs vs hours job hour efficiency all in one",
   "seasonal-report": "seasonal report season summer report may june july august peak season year over year netcash card goals foreman of the summer postcard yelp cpl",
@@ -2320,13 +2326,15 @@ const ACL_DEPTS = [
   { id: "marketing-automations", label: "Marketing Automations", icon: "clock", reports: ["referral-candidates", "promised-reviews", "birdeye-sends", "photoshoot", "email-automations", "surveys"] },
   { id: "logistics", label: "Logistics",        icon: "tool",      reports: ["postcard-expenditure", "ld-planning", "packing-sales", "crew-salaries", "fuel-control"] },
   // its own tile since 2026-09-23; it used to ride in on Logistics
-  { id: "different", label: "Different Analysis", icon: "compass", reports: ["truck-economics", "bo-salary", "crew-pay-compare"] },
+  // 2 Dec 2026 (ZTZ-205): Truck Economics and Crew Salary Reconciliation retired (owner-only "Retired" group)
+  { id: "different", label: "Different Analysis", icon: "compass", reports: ["bo-salary"] },
   // MUST mirror DEPT_REPORTS["hr"] in bridge/app.py. Employees answering the questionnaire
   // need NO grant at all — this tile is for HR: managing it and reading the results.
   { id: "hr",        label: "Human Resources", icon: "user",      reports: ["hr-questionnaire", "hr-responses", "hr-directory"] },
   { id: "customer-service", label: "Support Team", icon: "calendar", reports: ["cleanup", "conversations", "claims-analysis", "reviews-cases"] },
   { id: "financial", label: "Financial",        icon: "trend",     reports: ["financial-overview", "month-outlook", "job-pnl", "flat-rate", "bonus-system", "branch-owner", "fixed-costs", "cl-analysis", "postcard-purchases", "subscriptions", "watchers"] },
-  { id: "reviews",   label: "Quality Team",     icon: "star",      reports: ["review-performance", "reviews-reminders", "response-analysis", "review-settings", "surveys", "promised-reviews", "birdeye-sends", "email-automations", "review-map"] },
+  // 2 Dec 2026 (ZTZ-205): Reminders and Review URLs and Reasons retired with the reminder bot
+  { id: "reviews",   label: "Quality Team",     icon: "star",      reports: ["review-performance", "response-analysis", "surveys", "promised-reviews", "birdeye-sends", "email-automations", "review-map"] },
   // Tech Team: Website Forms & UTM only. Things to do + Data Migration stay ADMIN_ONLY.
   { id: "tech",      label: "Tech Team",        icon: "sliders",   reports: ["census-data"] },
   // Shift Supervisors (2026-11-13, ZTZ-92): Customer Lookup only. MUST mirror DEPT_REPORTS["shift-supervisors"].
@@ -2602,7 +2610,7 @@ registerPage({
 <script src="pages/things-to-do.js?v=5"></script>
 <script src="pages/bugs-requests.js?v=2"></script>
 <script src="pages/budget-planner.js?v=2"></script>
-<script src="pages/operating-plan.js?v=12"></script>
+<script src="pages/operating-plan.js?v=13"></script>
 <script src="pages/transcripts.js?v=4"></script>
 <script src="pages/watchers.js?v=4"></script>
 <script src="pages/conversations.js?v=15"></script>
