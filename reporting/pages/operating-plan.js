@@ -949,21 +949,21 @@
     + "year's same month at this year's level), Angi as it is, and paid leads at the sales desk's booking rate. Experienced salespeople "
     + "get leads first, up to 300 each; newer salespeople book at 55–80% of their rate. Ad money goes up in a platform and state only "
     + "while the next booking costs less than it is worth. The low case uses November's lower booking rate.</p>"
-    + "<p><b>The Google search push</b> (2 December 2026): from September Google moved our money from search ads to YouTube (November: "
+    + "<p><b>Google search</b> (2 December 2026): from September Google moved our money from search ads to YouTube (November: "
     + "$13.2k on YouTube, $1.1k on search), and YouTube brings almost no leads. Our ads show for only 16–28% of the mover searches in "
     + "NJ, PA, DE and CT. When search had money, each $1k brought 14–20 leads and 2–4 bookings. So the plan moves the YouTube money back "
-    + "to search and raises search month by month. Google's base is today's Google through the year, without the lift last year's "
+    + "to search, at the same money. Google's base is today's Google through the year, without the lift last year's "
     + "search money gave; search adds its bookings on top, fewer for each extra $1k as it grows, and they need salespeople like any "
     + "lead. This month the push counts only from a week on, the time to move the money. “Without the push” is the same plan with "
     + "Google left as it is.</p>"
     + "<p><b>Feeding the crews</b> (2 December 2026: “increase marketing so we get more leads and more jobs. we are okay to loose money”): "
-    + "while an area's crews are short, the plan pays up to the move's price for a job, not just its profit. Search goes up to $60k a "
-    + "month in winter and $100k in the season, aimed at the areas whose crews are short and only as much as their shortfall needs "
-    + "(within what each area's market has shown); above the ~$17k a month ever tested this is an estimate, so it rises in steps and "
-    + "is read every two weeks. Google Local's $19.5k cap can lift, but more money there has brought few bookings, so it mostly holds. "
-    + "Postcards mail around the NJ and CT bases in winter (replies take about seven weeks). Other platforms rise only where one more "
-    + "job costs less than the move and are trimmed where it costs more. Experienced salespeople get up to the 70% target of the "
-    + "leads (they had 46% in November).</p>"
+    + "while an area's crews are short, the plan pays up to the move's price for a job, not just its profit. The push is Google Local: "
+    + "it is paid per lead and set by area, so more money is more leads, aimed at the areas whose crews are short (up to 2.5 times "
+    + "today's). Reddit can grow up to 5 times, Thumbtack and Move Buddha 3 times. Google search holds today's money (the YouTube money "
+    + "moves back to search, no raise: Google's leads mix ads and organic). Angi stays as it is (its price can't be raised). Postcards "
+    + "are drops to the big houses we target: a February drop like last winter's, and the Season 2027 plan's drops from April. "
+    + "Above what each source has ever spent this is an estimate, so it rises in steps and is read every two weeks. Experienced "
+    + "salespeople get up to the 70% target of the leads (they had 46% in November).</p>"
     + "<p><b>Where we stand</b> compares today's bookings for the month with the same day last year and with how that month ended. "
     + "Today's bookings count the software's booked jobs where it has more than Moveboard. "
     + "The pace is in jobs (bookings × the jobs a booking brings). With fewer than 15 bookings at this point last year it is only rough, and the page says so.</p>"
@@ -1154,11 +1154,8 @@
     const flTxt = floorSpan(ms);
     const each = ms.map(m => { const L = num(opRow(m, "All")["Leads All"]), dv = opDesk(m).v; return L != null && dv ? L / dv : null; }).filter(v => v != null);
     const most = each.length ? Math.max(...each) : null;
-    const np = ms.every(m => num(opRow(m, "All")["Jobs No Push"]) != null) ? sumOf(ms, m => num(opRow(m, "All")["Jobs No Push"])) : null;
-    const pk = Math.max(0, ...ms.map(m => num(opRow(m, "All")["Search Plan"]) || 0));
-    const push = np != null && pk ? "With Google search pushed (the YouTube money back to search, then up to " + kk(pk) + " a month) the plan brings about <b>" + int0(got) + "</b>"
-      + (ly ? ", against last year's " + int0(ly) : "") + " and about " + int0(np) + " without the push"
-      : "The plan brings about <b>" + int0(got) + "</b>" + (ly ? (got >= ly ? ", more than last year's " : ", against last year's ") + int0(ly) : "");
+    const push = "With Google Local pushed by area, Reddit up and the YouTube money back on Google search, the plan brings about <b>" + int0(got) + "</b>"
+      + (ly ? (got >= ly ? ", more than last year's " : ", against last year's ") + int0(ly) : "");
     const s1 = "From " + esc(mLong(ms[0]).split(" ")[0]) + " to " + esc(mLong(ms[ms.length - 1])) + " your crews need <b>" + int0(need) + " jobs</b>. "
       + push + ": about <b>" + n1(per) + " jobs a crew</b> against the " + flTxt + " you plan.";
     const s2 = most == null ? "" : most < 240
@@ -1423,7 +1420,7 @@
       + paid.map(srcRow).join("") + free.map(srcRow).join("") + "<tr><td><b>All sources</b></td>" + tot(W) + tot(Se) + "<td></td></tr></tbody></table></div>"
       + (stopped.length ? '<p class="asp-lead asp-pl-note">Stopped: ' + esc(listAnd(stopped.map(platName))) + " (they brought no bookings for the money). Google counts its organic leads too: we can't split them from the ads.</p>" : "");
     const lt = m => num(opRow(m, "All")["Leads Target"]);
-    const mkt = sec("Marketing", "every source; the money rises only while one more job costs less than the move; ZIP codes go on a separate page", srcTbl + tbl(
+    const mkt = sec("Marketing", "every source; Google Local is the push, by area; postcards are drops to big houses; the money rises only while one more job costs less than the move", srcTbl + tbl(
       row("Money, all sources", m => kk(num(opRow(m, "All").Ads)))
       + paid.slice(0, 8).map(k => row("&nbsp;&nbsp;" + esc(platName(k)), m => kk((by[k].m[m] || {}).s || 0))).join("")
       + row("Leads, the plan", m => int0(num(opRow(m, "All")["Leads All"])))
@@ -1624,9 +1621,9 @@
     const d = S.data, has = d.ch.length > 0, op = S.op.rows.length > 0;
     const fold = (k, title, html, open) => '<details class="asp-more asp-op-fold" data-fold="' + k + '"' + (S.folds[k] || open ? " open" : "") + "><summary>" + title + "</summary>" + html + "</details>";
     /* everything the Ad Spend Plan showed, unchanged, under one fold */
-    const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces this older section where they differ: Google is the search push '
-      + "(the YouTube money back to search, then more), not a 30% test; while an area's crews are short the plan pays up to the move's price for a job; "
-      + "postcards mail in winter (this section's own figures leave postcards apart).</p>"
+    const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces this older section where they differ: Google holds its money (the YouTube '
+      + "money back on search), not a 30% test; Google Local is the push, by area; while an area's crews are short the plan pays up to the move's price "
+      + "for a job; postcards are drops to big houses (this section's own figures leave postcards apart).</p>"
       + plainHtml(d) + keyNumbersHtml() + projectsHtml()
       + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
       + "what one more booking costs, the calculator, the crew pools, the Season 2027 check</summary>"
