@@ -957,9 +957,9 @@
     + "lead. This month the push counts only from a week on, the time to move the money. “Without the push” is the same plan with "
     + "Google left as it is.</p>"
     + "<p><b>Feeding the crews</b> (2 December 2026: “increase marketing so we get more leads and more jobs. we are okay to loose money”, then "
-    + "“okay to loose some money on off season to have crews but not too much”): while an area's crews are short, one more job may cost up "
-    + "to its profit plus the crew's pay, so the most it loses is the crew's pay. The return (billed ÷ ad money, each source at its own bill "
-    + "per job) is tracked month by month against last year's. The push is Google Local: "
+    + "on 3 December “main thing is to get jobs and keep crew fed”): while an area's crews are short, one more job may cost up to the move's "
+    + "price. The return (billed ÷ ad money, each source at its own bill per job) is tracked month by month against last year's, so the "
+    + "cost of feeding the crews stays in view. The push is Google Local: "
     + "it is paid per lead and set by area, so more money is more leads, aimed at the areas whose crews are short (up to 2.5 times "
     + "today's). Reddit can grow up to 5 times, Thumbtack and Move Buddha 3 times. Google search holds today's money (the YouTube money "
     + "moves back to search, no raise: Google's leads mix ads and organic). Angi stays as it is (its price can't be raised). Postcards "
@@ -1426,7 +1426,7 @@
       + paid.map(srcRow).join("") + free.map(srcRow).join("") + "<tr><td><b>All sources</b></td>" + tot(W) + tot(Se) + "<td></td></tr></tbody></table></div>"
       + (stopped.length ? '<p class="asp-lead asp-pl-note">Stopped: ' + esc(listAnd(stopped.map(platName))) + " (they brought no bookings for the money). Google counts its organic leads too: we can't split them from the ads.</p>" : "");
     const lt = m => num(opRow(m, "All")["Leads Target"]);
-    const mkt = sec("Marketing", "every source; Google Local is the push, by area; postcards are drops to big houses; while crews are short one more job may cost up to its profit plus the crew's pay; return = billed ÷ ad money, red under 80% of last year's (2× for a source)", srcTbl + tbl(
+    const mkt = sec("Marketing", "every source; Google Local is the push, by area; postcards are drops to big houses; while crews are short one more job may cost up to the move's price; return = billed ÷ ad money, red under 80% of last year's (2× for a source)", srcTbl + tbl(
       row("Money, all sources", m => kk(num(opRow(m, "All").Ads)))
       + paid.slice(0, 8).map(k => row("&nbsp;&nbsp;" + esc(platName(k)), m => kk((by[k].m[m] || {}).s || 0))).join("")
       + row("Return on ad money, the plan", m => { const r = num(opRow(m, "All")["Return Plan"]), y = num(opRow(m, "All")["Return LY"]);
@@ -1631,8 +1631,8 @@
     const fold = (k, title, html, open) => '<details class="asp-more asp-op-fold" data-fold="' + k + '"' + (S.folds[k] || open ? " open" : "") + "><summary>" + title + "</summary>" + html + "</details>";
     /* everything the Ad Spend Plan showed, unchanged, under one fold */
     const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces this older section where they differ: Google holds its money (the YouTube '
-      + "money back on search), not a 30% test; Google Local is the push, by area; while an area's crews are short the plan pays up to a job's contribution "
-      + "plus the crew's pay; postcards are drops to big houses (this section's own figures leave postcards apart).</p>"
+      + "money back on search), not a 30% test; Google Local is the push, by area; while an area's crews are short the plan pays up to the move's price "
+      + "for a job; postcards are drops to big houses (this section's own figures leave postcards apart).</p>"
       + plainHtml(d) + keyNumbersHtml() + projectsHtml()
       + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
       + "what one more booking costs, the calculator, the crew pools, the Season 2027 check</summary>"
