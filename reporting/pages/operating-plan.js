@@ -1391,50 +1391,9 @@
       + row("New salespeople start", (m, i) => dash(dAdd(i) ? "+" + int0(dAdd(i)) : ""))
       + row("HR recruits salespeople", (m, i) => dash(i + 1 < ms.length && dAdd(i + 1) ? int0(dAdd(i + 1)) : ""))
       + row("Leads each a month", (m, i) => { const L = num(opRow(m, "All")["Leads All"]); return L != null && dk(i) ? int0(L / dk(i)) : "—"; })));
-    // marketing: every source
-    const by = {};
-    S.op.ads.forEach(a => {
-      const k = a.Platform, x = by[k] = by[k] || { m: {}, sp: 0, free: true, now: 0, ld: 0 };
-      x.now += num(a["Spend Now"]) || 0; x.ld += num(a["Leads Plan"]) || 0;
-      const c = x.m[a.Month] = x.m[a.Month] || { s: 0, l: 0, b: 0, v: 0, area: {} };
-      const s = num(a["Spend Plan"]) || 0;
-      c.s += s; c.l += num(a["Leads Plan"]) || 0; c.b += num(a["Bookings Plan"]) || 0; c.v += num(a["Billed Plan"]) || 0;
-      if (a.Pool) c.area[a.Pool] = (c.area[a.Pool] || 0) + s;
-      x.sp += s; if (s > 0) x.free = false;
-    });
-    const srcs = Object.keys(by).sort((a, b) => (by[a].free - by[b].free) || (by[b].sp - by[a].sp) || (a < b ? -1 : 1));
-    const paid = srcs.filter(k => !by[k].free && by[k].sp >= 500);
-    const free = srcs.filter(k => by[k].free && !(by[k].now > 0) && by[k].ld >= 1);               // no ad money and leads
-    const stopped = srcs.filter(k => (by[k].free && by[k].now > 0) || (!by[k].free && by[k].sp < 500)).filter(k => by[k].now > 0);
-    const per = (k, set, f) => { const xs = set.map(m => by[k].m[m]).filter(Boolean); return xs.length ? xs.reduce((t, c) => t + f(c), 0) / set.length : 0; };
-    const W = ms.filter(m => m < OP_SEASON_FROM), Se = ms.filter(m => m >= OP_SEASON_FROM);
-    const srcRow = k => {
-      const cell = set => { const s = per(k, set, c => c.s), l = per(k, set, c => c.l), b = per(k, set, c => c.b), v = per(k, set, c => c.v);
-        const r = s > 0 ? v / s : null;
-        return "<td class=\"num\">" + (by[k].free ? "—" : kk(s)) + '</td><td class="num">' + int0(l) + '</td><td class="num">' + (l ? pct(b / l) : "—") + '</td><td class="num">' + int0(b) + "</td>"
-          + '<td class="num">' + (r == null ? "—" : r < 2 ? '<span class="asp-neg">' + n1(r) + "×</span>" : n1(r) + "×") + "</td>"; };
-      const ar = Se.reduce((o, m) => { const a = (by[k].m[m] || {}).area || {}; OP_POOLS.forEach(p => { o[p] = (o[p] || 0) + (a[p] || 0) / Se.length; }); return o; }, {});
-      const where = by[k].free ? "no ad money" : OP_POOLS.some(p => ar[p] > 50) ? OP_POOLS.map(p => OP_SHORT[p] + " " + kk(ar[p])).join(" · ") : "not by state";
-      return "<tr><td>" + esc(platName(k)) + "</td>" + cell(W) + cell(Se) + "<td>" + esc(where) + "</td></tr>";
-    };
-    const tot = set => { const s = set.reduce((t, m) => t + (num(opRow(m, "All").Ads) || 0), 0) / set.length, l = set.reduce((t, m) => t + (num(opRow(m, "All")["Leads All"]) || 0), 0) / set.length;
-      const b = srcs.reduce((t, k) => t + per(k, set, c => c.b), 0), v = srcs.reduce((t, k) => t + (by[k].free ? 0 : per(k, set, c => c.v)), 0);
-      return "<td class=\"num\"><b>" + kk(s) + '</b></td><td class="num"><b>' + int0(l) + '</b></td><td class="num"><b>' + (l ? pct(b / l) : "") + '</b></td><td class="num"><b>' + int0(b) + "</b></td>"
-        + '<td class="num"><b>' + (s ? n1(v / s) + "×" : "") + "</b></td>"; };
-    const srcTbl = '<div class="asp-dp-wrap"><table class="asp-dp asp-dp-src"><thead><tr><th rowspan="2">Source</th><th colspan="5" class="num">' + esc(mRange(W)) + ', a month</th><th colspan="5" class="num asp-dp-s">'
-      + esc(mRange(Se)) + ', a month</th><th rowspan="2">Where the money goes, ' + esc(mRange(Se)) + '</th></tr><tr><th class="num">Money</th><th class="num">Leads</th><th class="num">Book</th><th class="num">Bookings</th><th class="num">Return</th>'
-      + '<th class="num asp-dp-s">Money</th><th class="num asp-dp-s">Leads</th><th class="num asp-dp-s">Book</th><th class="num asp-dp-s">Bookings</th><th class="num asp-dp-s">Return</th></tr></thead><tbody>'
-      + paid.map(srcRow).join("") + free.map(srcRow).join("") + "<tr><td><b>All sources</b></td>" + tot(W) + tot(Se) + "<td></td></tr></tbody></table></div>"
-      + (stopped.length ? '<p class="asp-lead asp-pl-note">Stopped: ' + esc(listAnd(stopped.map(platName))) + " (they brought no bookings for the money). Google counts its organic leads too: we can't split them from the ads.</p>" : "");
-    const lt = m => num(opRow(m, "All")["Leads Target"]);
-    const mkt = sec("Marketing", "every source; Google Local is the push, by area; postcards are drops to big houses; while crews are short one more job may cost up to the move's price; return = billed ÷ ad money, red under 80% of last year's (2× for a source)", srcTbl + tbl(
-      row("Money, all sources", m => kk(num(opRow(m, "All").Ads)))
-      + paid.slice(0, 8).map(k => row("&nbsp;&nbsp;" + esc(platName(k)), m => kk((by[k].m[m] || {}).s || 0))).join("")
-      + row("Return on ad money, the plan", m => { const r = num(opRow(m, "All")["Return Plan"]), y = num(opRow(m, "All")["Return LY"]);
-          return r == null ? "—" : y != null && r < OP_RETURN_FLOOR * y ? '<span class="asp-neg">' + n1(r) + "×</span>" : n1(r) + "×"; })
-      + row("Return, last year", m => { const y = num(opRow(m, "All")["Return LY"]); return y == null ? "—" : n1(y) + "×"; })
-      + row("Leads, the plan", m => int0(num(opRow(m, "All")["Leads All"])))
-      + (ms.some(m => lt(m) != null) ? row("Leads, the Season 2027 plan", m => (lt(m) != null ? int0(lt(m)) : "")) : "")));
+    // marketing: every source, month by month (one table, switched by what it shows)
+    const mkt = sec("Marketing", "every source by month; Google Local is the push, by area; postcards are drops to big houses; while crews are short "
+      + "one more job may cost up to the move's price; return = billed ÷ ad money, red under 2× for a source and under 80% of last year's for all", srcMonthsHtml());
     // price and finance
     const price = sec("Price", "planned, not live", tbl(row("Step", m => (OP_PRICE[m] ? '<span class="asp-dp-txt">' + esc(OP_PRICE[m]) + "</span>" : m === "2027-06" ? '<span class="asp-dp-txt">Prices up where crews are full</span>' : ""))));
     const fin = sec("Finance", "the plan's profit: jobs × the month's bill at 69%, less $500 a job, ads and $69k overhead", tbl(
@@ -1442,6 +1401,96 @@
       + row("Marketing", m => kk(num(opRow(m, "All").Ads)))
       + row("Profit", m => kk(num(opRow(m, "All")["Profit Levers"])))));
     return '<div class="asp-dp-all"><h2 class="asp-h2">What each department does, month by month</h2>' + target + ops + sales + mkt + price + fin + "</div>";
+  }
+  /* every source by month (3 Dec 2026, his "this things should be kinda combined" and "i need montlhy view of the top
+     matrix"): one table, a source a row and a month a column, switched between money, leads, bookings, booking rate and
+     return, each period's month on the right; it replaced the every-source table and the month-by-month money table */
+  const SV_VIEWS = [["money", "Money"], ["leads", "Leads"], ["book", "Bookings"], ["rate", "Booking rate"], ["ret", "Return"]];
+  function srcMonthsHtml() {
+    const ms = OP_MONTHS, view = SV_VIEWS.some(v => v[0] === S.srcView) ? S.srcView : "money";
+    const by = {};
+    S.op.ads.forEach(a => {
+      const k = a.Platform, x = by[k] = by[k] || { m: {}, sp: 0, free: true, now: 0, ld: 0 };
+      x.now += num(a["Spend Now"]) || 0; x.ld += num(a["Leads Plan"]) || 0;
+      const c = x.m[a.Month] = x.m[a.Month] || { s: 0, l: 0, b: 0, v: 0 };
+      const s = num(a["Spend Plan"]) || 0;
+      c.s += s; c.l += num(a["Leads Plan"]) || 0; c.b += num(a["Bookings Plan"]) || 0; c.v += num(a["Billed Plan"]) || 0;
+      x.sp += s; if (s > 0) x.free = false;
+    });
+    const srcs = Object.keys(by).sort((a, b) => (by[a].free - by[b].free) || (by[b].sp - by[a].sp) || (a < b ? -1 : 1));
+    const paid = srcs.filter(k => !by[k].free && by[k].sp >= 500);
+    const freeAll = srcs.filter(k => by[k].free && !(by[k].now > 0) && by[k].ld >= 1);             // no ad money and leads
+    const stopped = srcs.filter(k => (by[k].free && by[k].now > 0) || (!by[k].free && by[k].sp < 500)).filter(k => by[k].now > 0);
+    const W = ms.filter(m => m < OP_SEASON_FROM), Se = ms.filter(m => m >= OP_SEASON_FROM);
+    const sum = (keys, set) => { const o = { s: 0, l: 0, b: 0, v: 0 };
+      keys.forEach(k => set.forEach(m => { const c = by[k].m[m]; if (c) { o.s += c.s; o.l += c.l; o.b += c.b; o.v += c.v; } })); return o; };
+    const fb = k => sum([k], ms).b;
+    const freeSorted = freeAll.slice().sort((a, b) => fb(b) - fb(a));
+    const freeTop = freeSorted.slice(0, 3), freeRest = freeSorted.slice(3);                    // the three that book most by name
+    const fmt = (o, n, free) => {                                                                 // o: summed over n months
+      if (view === "money") return free ? "—" : kk(o.s / n);
+      if (view === "leads") return int0(o.l / n);
+      if (view === "book") return int0(o.b / n);
+      if (view === "rate") return o.l ? pct(o.b / o.l) : "—";
+      if (free || !(o.s > 0)) return "—";
+      const r = o.v / o.s;
+      return r < 2 ? '<span class="asp-neg">' + n1(r) + "×</span>" : n1(r) + "×";
+    };
+    const sc = m => (m >= OP_SEASON_FROM ? " asp-dp-s" : "");
+    const line = (label, keys) => {
+      const free = keys.every(k => by[k].free);
+      return "<tr><td>" + label + "</td>" + ms.map(m => '<td class="num' + sc(m) + '">' + fmt(sum(keys, [m]), 1, free) + "</td>").join("")
+        + '<td class="num asp-sv-p">' + fmt(sum(keys, W), W.length, free) + '</td><td class="num">' + fmt(sum(keys, Se), Se.length, free) + "</td></tr>";
+    };
+    // all sources: the plan's own month (its money, leads and return; the return red under 80% of last year's)
+    const all = paid.concat(freeAll);
+    const mo = (m, c) => num(opRow(m, "All")[c]);
+    const allCell = set => {
+      const n = set.length, ads = set.reduce((t, m) => t + (mo(m, "Ads") || 0), 0), L = set.reduce((t, m) => t + (mo(m, "Leads All") || 0), 0);
+      const bk = sum(all, set).b;
+      if (view === "money") return "<b>" + kk(ads / n) + "</b>";
+      if (view === "leads") return "<b>" + int0(L / n) + "</b>";
+      if (view === "book") return "<b>" + int0(bk / n) + "</b>";
+      if (view === "rate") return "<b>" + (L ? pct(bk / L) : "—") + "</b>";
+      const rv = set.reduce((t, m) => t + (mo(m, "Return Plan") || 0) * (mo(m, "Ads") || 0), 0), r = ads ? rv / ads : null;
+      if (r == null) return "—";
+      const y = n === 1 ? mo(set[0], "Return LY") : null;
+      return "<b>" + (y != null && r < OP_RETURN_FLOOR * y ? '<span class="asp-neg">' + n1(r) + "×</span>" : n1(r) + "×") + "</b>";
+    };
+    const allLabel = { money: "All sources, money", leads: "All sources, leads", book: "All sources, bookings", rate: "All sources, booking rate",
+      ret: "Return on ad money, the plan" }[view];
+    const allRow = '<tr class="asp-sv-t"><td><b>' + allLabel + "</b></td>" + ms.map(m => '<td class="num' + sc(m) + '">' + allCell([m]) + "</td>").join("")
+      + '<td class="num asp-sv-p">' + allCell(W) + '</td><td class="num">' + allCell(Se) + "</td></tr>";
+    const extra = (label, f) => "<tr><td>" + label + "</td>" + ms.map(m => '<td class="num' + sc(m) + '">' + f([m]) + "</td>").join("")
+      + '<td class="num asp-sv-p">' + f(W) + '</td><td class="num">' + f(Se) + "</td></tr>";
+    const wavg = (set, c) => { const w = set.reduce((t, m) => t + (mo(m, "Ads") || 0), 0), xs = set.filter(m => mo(m, c) != null);
+      return xs.length && w ? xs.reduce((t, m) => t + mo(m, c) * (mo(m, "Ads") || 0), 0) / xs.reduce((t, m) => t + (mo(m, "Ads") || 0), 0) : null; };
+    const lt = set => { const xs = set.filter(m => mo(m, "Leads Target") != null); return xs.length ? int0(xs.reduce((t, m) => t + mo(m, "Leads Target"), 0) / xs.length) : ""; };
+    const more = view === "ret" ? extra("Return, last year", set => { const y = wavg(set, "Return LY"); return y == null ? "—" : n1(y) + "×"; })
+      : view === "leads" ? extra("Leads, the Season 2027 plan", lt) : "";
+    const per = view === "money" || view === "leads" || view === "book" ? "<small>a month</small>" : "";
+    const head = "<tr><th>Source</th>" + ms.map(m => '<th class="num' + sc(m) + '">' + esc(mShort(m)) + "</th>").join("")
+      + '<th class="num asp-sv-p">' + esc(mRange(W)) + per + '</th><th class="num">' + esc(mRange(Se)) + per + "</th></tr>";
+    const grp = t => '<tr class="asp-sv-g"><td colspan="' + (ms.length + 3) + '">' + t + "</td></tr>";
+    const pills = '<div class="asp-ov-pills">' + SV_VIEWS.map(([v, t]) => '<button type="button" class="asp-ov-pill' + (v === view ? " on" : "") + '" data-srcv="' + v + '">'
+      + t + "</button>").join("") + "</div>";
+    return '<div class="asp-sv">' + pills + '<div class="asp-dp-wrap"><table class="asp-dp asp-sv-tb"><thead>' + head + "</thead><tbody>"
+      + grp("With ad money") + paid.map(k => line(esc(platName(k)), [k])).join("")
+      + grp("Sources with no ad money") + freeTop.map(k => line(esc(platName(k)), [k])).join("")
+      + (freeRest.length ? line('<span title="' + esc(listAnd(freeRest.map(platName))) + '">Other sources with no ad money</span>', freeRest) : "")
+      + allRow + more + "</tbody></table></div>"
+      + '<p class="asp-lead asp-pl-note">Where each source\'s money goes by area: "Ad money per platform and state" below. '
+      + (stopped.length ? "Stopped: " + esc(listAnd(stopped.map(platName))) + " (they brought no bookings for the money). " : "")
+      + "Google counts its organic leads too: we can't split them from the ads.</p></div>";
+  }
+  function bindSrc(host) {
+    host.querySelectorAll("[data-srcv]").forEach(b => {
+      b.onclick = () => {
+        S.srcView = b.getAttribute("data-srcv");
+        const box = host.querySelector(".asp-sv");
+        if (box) { box.outerHTML = srcMonthsHtml(); bindSrc(host); }
+      };
+    });
   }
   /* Giga's two matrices (his idea board, 2 Dec 2026; Tornike's "Yes, add them", 3 Dec), with our numbers, a month at a
      time: the ad money a month needs by booking rate and how full the crews are, and the profit by price and booking rate */
@@ -1728,7 +1777,7 @@
     bindReview(host);
     bindOp(host);
     foldBind(host);
-    if (op) { bindOverview(host); bindMx(host); }
+    if (op) { bindOverview(host); bindMx(host); bindSrc(host); }
     if (S.open) {
       const r = d.ch.find(x => x.Family === S.open);
       const box = host.querySelector("#apDetail");
@@ -1945,7 +1994,13 @@
       ".asp-pl-verdict{font-size:16px;line-height:1.6;max-width:120ch}",
       ".asp-ov{margin:16px 0 6px}",
       ".asp-dp-all{margin:18px 0 6px}",
-      ".asp-mx-t{table-layout:auto}",
+      ".asp-dp.asp-mx-t{table-layout:auto}",
+      ".asp-dp.asp-sv-tb{table-layout:auto;width:auto;min-width:100%}",
+      ".asp-dp.asp-sv-tb td{overflow:visible}",
+      ".asp-sv-tb th small{display:block;font-weight:400;font-size:12px}",
+      ".asp-sv-tb .asp-sv-p{border-left:1px solid var(--line-2)}",
+      ".asp-sv-g td{color:var(--muted);font-size:12px;padding-top:10px}",
+      ".asp-sv-t td{border-top:1px solid var(--line-2)}",
       ".asp-mx-t th small{display:block;font-weight:400;font-size:12px}",
       ".asp-mx-t td small{font-weight:400;color:var(--muted)}",
       ".asp-mx-lo{background:var(--pos-bg)}",
@@ -1957,8 +2012,6 @@
       ".asp-dp-wrap{overflow-x:auto;margin:6px 0 4px}",
       ".asp-dp{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;table-layout:fixed}",
       ".asp-dp th:first-child,.asp-dp td:first-child{width:180px}",
-      ".asp-dp-src{table-layout:auto}",
-      ".asp-dp-src th:first-child,.asp-dp-src td:first-child{width:auto}",
       ".asp-dp td{overflow:hidden;text-overflow:ellipsis}",
       ".asp-dp th,.asp-dp td{padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap;color:var(--ink)}",
       ".asp-dp th{color:var(--muted);font-weight:600;text-align:left}",
@@ -1967,7 +2020,6 @@
       ".asp-dp .asp-dp-s{background:var(--panel-2)}",
       ".asp-dp-txt{white-space:normal;display:inline-block;min-width:110px;text-align:left;color:var(--ink)}",
       ".asp-dp-wr{white-space:normal;display:inline-block}",
-      ".asp-dp-src td:last-child{color:var(--muted);white-space:normal;min-width:160px}",
       ".asp-neg{color:var(--neg);font-weight:700}",
       ".asp-ov-pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}",
       ".asp-ov-pill{font:inherit;font-size:13px;padding:5px 14px;border-radius:999px;border:1px solid var(--line-2);background:var(--panel);color:var(--ink);cursor:pointer}",
