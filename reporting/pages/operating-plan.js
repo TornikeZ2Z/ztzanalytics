@@ -70,6 +70,7 @@
   DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
     "Bookings Plan", "Mult", "Why", "Cap"] };
   DS.op_reads = { table: "mart_opplan_reads", cols: ["Pos", "Dept", "Level", "Text", "Metric", "Value"] };
+  DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
   const DEC = {
@@ -939,7 +940,7 @@
   const OP_MONTHS = ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08", "2027-09"];
   const OP_POOLS = ["NJ+NY", "PA+DE+MD", "CT+MA+RI"];
   const OP_SAY = { "NJ+NY": "NJ + NY", "PA+DE+MD": "PA + DE + MD", "CT+MA+RI": "CT + MA + RI", All: "All pools" };
-  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Update Date)$/;
+  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Kind|Update Date)$/;
   const OP_LEVEL = { act: "Act", watch: "Watch", ok: "OK" };
   const OP_HOW = "<p><b>The plan starts from the crews.</b> Jobs needed = crews × jobs a crew. Both are typed under “Your numbers”; "
     + "the defaults are the owner's crew ramp. A month's jobs are booked about half in that month, 42% the month before and 8% earlier, "
@@ -974,10 +975,11 @@
   const int0 = v => v == null || !isFinite(v) ? "—" : Math.round(v).toLocaleString("en-US");
   const kk = v => v == null || !isFinite(v) ? "—" : (v < 0 ? "−" : "") + "$" + Math.round(Math.abs(v) / 1000).toLocaleString("en-US") + "k";
 
-  function opPrep(mo, ads, reads) {
+  function opPrep(mo, ads, reads, over) {
     const rows = (mo || []).map(opConv), by = {};
     rows.forEach(r => { by[r.Month + "|" + r.Pool] = r; });
-    return { rows, by, ads: (ads || []).map(opConv), reads: (reads || []).map(opConv).sort((a, b) => (a.Pos || 0) - (b.Pos || 0)) };
+    return { rows, by, ads: (ads || []).map(opConv), reads: (reads || []).map(opConv).sort((a, b) => (a.Pos || 0) - (b.Pos || 0)),
+      over: (over || []).map(opConv).sort((a, b) => (a.Month < b.Month ? -1 : a.Month > b.Month ? 1 : 0)) };
   }
   const opRow = (m, p) => S.op.by[m + "|" + p] || {};
   /* the plan month the engine built for (its "today" is New York's): the first one carrying the books */
@@ -1157,47 +1159,6 @@
     return '<div class="asp-sum asp-pl-verdict">' + s1 + s2 + "</div>";
   }
 
-  function kpisHtml() {
-    const apr = "2027-04", W = OP_MONTHS.filter(m => m < apr), Se = OP_MONTHS.filter(m => m >= OP_SEASON_FROM), Ap = OP_MONTHS.filter(m => m >= apr);
-    const c0 = opCrewsAll(OP_MONTHS[0]).v, c1 = opCrewsAll(apr).v;
-    const crewsW = sumOf(W, m => opCrewsAll(m).v), perW = crewsW ? sumOf(W, m => opGot(m)) / crewsW : null;
-    const crewsS = sumOf(Se, m => opCrewsAll(m).v), perS = crewsS ? sumOf(Se, m => opGot(m)) / crewsS : null;
-    const d0 = opDesk(OP_MONTHS[0]).v, d1 = Math.max(...OP_MONTHS.map(m => opDesk(m).v || 0));
-    const ads = m => num(opRow(m, "All").Ads) || 0, aw = W.map(ads), as = Ap.map(ads);
-    const sp = m => num(opRow(m, "All")["Search Plan"]), sw = W.map(sp).filter(v => v != null), ss = Se.map(sp).filter(v => v != null), sn = opRead("search_now");
-    const tile = (k, v, sub) => '<div class="asp-pl-kpi"><div class="asp-pl-k">' + k + '</div><div class="asp-pl-v">' + v + '</div><div class="asp-pl-s">' + sub + "</div></div>";
-    return '<div class="asp-pl-kpis">'
-      + tile("Crews", n1(c0) + " → " + n1(c1), esc(mShort(OP_MONTHS[0])) + " → Apr, your plan")
-      + tile("Jobs a crew the plan brings", "~" + n1(perW) + " · ~" + n1(perS), mRange(W) + " · " + mRange(Se) + " (you plan " + floorSpan(OP_MONTHS) + ")")
-      + tile("Salespeople", int0(d0) + " → " + int0(d1), "your number: type it below")
-      + (sw.length && sn != null
-        ? tile("Google search a month", kk(sn) + " → " + kk(Math.max(...sw)), "now → this winter; " + kk(Math.max(...ss.concat([0]))) + " in the season · all ads " + kRange(Math.min(...aw), Math.max(...aw)) + " in winter")
-        : tile("Ad money a month", kRange(Math.min(...aw), Math.max(...aw)), "winter; " + kRange(Math.min(...as), Math.max(...as)) + " from April"))
-      + "</div>";
-  }
-
-  function planChartHtml() {
-    const key = (c, t, line) => '<span><i class="' + (line ? "asp-pl-kl" : "asp-pl-kb") + '" style="background:' + c + '"></i>' + t + "</span>";
-    return '<div class="asp-card asp-pl-chartcard"><div class="asp-pl-keys">'
-      + key("var(--neg)", "Jobs your crews need", true) + key("var(--blue)", "Jobs the plan brings (done, for past months)") + key("var(--line-2)", "Jobs last year")
-      + '</div><div class="asp-pl-chart"><canvas id="aspPlChart" role="img" aria-label="Jobs per month: what the crews need, what the plan brings and last year"></canvas></div></div>';
-  }
-  function drawPlanChart(cur) {
-    if (S.plChart) { try { S.plChart.destroy(); } catch (e) { /* gone */ } S.plChart = null; }
-    const el = document.getElementById("aspPlChart");
-    if (!el || typeof Chart === "undefined") return;
-    const ink = css("--muted"), line = css("--line"), neg = css("--neg"), blue = css("--blue"), grey = css("--line-2");
-    const got = m => (m < cur && num(opRow(m, "All")["Jobs Actual"]) != null ? num(opRow(m, "All")["Jobs Actual"]) : opGot(m));
-    S.plChart = new Chart(el, { type: "bar", data: { labels: OP_MONTHS.map(mShort), datasets: [
-      { type: "line", label: "Jobs your crews need", data: OP_MONTHS.map(m => opNeed(m, "All")), borderColor: neg, backgroundColor: neg,
-        borderWidth: 2, borderDash: [6, 4], pointRadius: 3, fill: false, order: 0 },
-      { label: "Jobs the plan brings", data: OP_MONTHS.map(got), backgroundColor: blue, borderRadius: 4, maxBarThickness: 26, order: 1 },
-      { label: "Jobs last year", data: OP_MONTHS.map(m => num(opRow(m, "All")["Jobs LY"])), backgroundColor: grey, borderRadius: 4, maxBarThickness: 26, order: 2 },
-    ] }, options: { responsive: true, maintainAspectRatio: false, animation: false,
-      plugins: { legend: { display: false }, tooltip: { mode: "index", intersect: false, callbacks: { label: c => c.dataset.label + ": " + int0(c.parsed.y) } } },
-      scales: { x: { grid: { display: false }, ticks: { color: ink, autoSkip: false } }, y: { beginAtZero: true, grid: { color: line }, ticks: { color: ink } } } } });
-  }
-
   function fillBar(got, need) {
     const p = need ? got / need : 0, cls = p >= 0.7 ? "ok" : p >= 0.45 ? "warn" : "bad";
     return '<div class="asp-pl-bar"><i class="asp-pl-' + cls + '" style="width:' + Math.max(2, Math.min(100, Math.round(100 * p))) + '%"></i></div>';
@@ -1259,16 +1220,135 @@
       + "Price steps are planned, not live. Ad steps are a recommendation for marketing; nothing here changes an ad account, a price or the software.</p>";
   }
 
-  function areasHtml() {
-    const W = OP_MONTHS.filter(m => m < "2027-04"), Se = OP_MONTHS.filter(m => m >= OP_SEASON_FROM);
-    const part = (p, ms, label) => {
-      const need = sumOf(ms, m => opNeed(m, p)), got = sumOf(ms, m => opGot(m, p)), cr = sumOf(ms, m => opCrews(m, p).v);
-      return '<div class="asp-pl-ap"><div class="asp-pl-al"><span>' + label + "</span><span>" + (need ? Math.round(100 * got / need) + "%" : "—") + "</span></div>"
-        + fillBar(got, need) + '<div class="asp-pl-as">~' + int0(got) + " of " + int0(need) + " jobs · ~" + (cr ? n1(got / cr) : "—") + " a crew</div></div>";
-    };
-    return '<h2 class="asp-h2">By area</h2><div class="asp-pl-areas">' + OP_POOLS.map(p => '<section class="asp-pl-area"><h3>' + esc(OP_SAY[p]) + "</h3>"
-      + '<div class="asp-pl-ms">' + n1(opCrews(OP_MONTHS[0], p).v) + " crews now → " + n1(opCrews("2027-04", p).v) + " in April</div>"
-      + part(p, W, "Winter, " + mRange(W)) + part(p, Se, "Season, " + mRange(Se)) + "</section>").join("") + "</div>";
+  /* ---------------------------------------------------------------- the overview (2 Dec 2026)
+     His words: "lets start from 2026 and have in the same screen actuals and have projections for month to month ...
+     How many crews we had / have / will have, Sales Persons, how many we spent in marketing - we will spend, how many
+     leads it brings, how many jobs it gets, how many profit it gets ... add the stuff for areas and proper marketing
+     numbers and thats it". mart_opplan_overview: ended months are actuals, this month on is the plan. Salespeople,
+     marketing money and profit are company-wide, so an area shows crews, leads and jobs. */
+  const OV_AREAS = [["All", "All areas"], ["NJ+NY", "NJ + NY"], ["PA+DE+MD", "PA + DE + MD"], ["CT+MA+RI", "CT + MA + RI"]];
+  const OV_ROWS = [
+    { t: "Crews", k: "Crews", stock: true },
+    { t: "Salespeople", k: "Sales", stock: true, co: true },
+    { t: "Marketing money", k: "Ads", money: true, co: true },
+    { t: "Leads", k: "Leads" },
+    { t: "Jobs", k: "Jobs", need: true },
+    { t: "Profit", k: "Profit", money: true, co: true },
+  ];
+  const OV_PLAT = ["Google", "Google Local", "Yelp", "Angi", "Post Card", "Meta", "Reddit"];
+  const OV_COL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#888780"];
+  const ovRowsOf = area => S.op.over.filter(r => r.Pool === area && !r.Platform);
+  function ovSpan(ms) {
+    if (!ms.length) return "";
+    const a = ms[0], b = ms[ms.length - 1];
+    return a.slice(0, 4) === b.slice(0, 4) ? mRange(ms) + " " + a.slice(0, 4) : mShort(a) + " " + a.slice(0, 4) + " – " + mShort(b) + " " + b.slice(0, 4);
+  }
+  function ovLabel(v, money) {
+    if (v == null || !isFinite(v)) return "";
+    const a = Math.abs(v), sg = v < 0 ? "−" : "";
+    if (money) return sg + (a >= 999500 ? (a / 1e6).toFixed(1) + "M" : Math.round(a / 1000) + "k");
+    return sg + (a >= 9950 ? Math.round(a / 1000) + "k" : a >= 1000 ? (a / 1000).toFixed(1) + "k" : String(Math.round(a)));
+  }
+  function ovBars(rows, k, money, need, label) {
+    const slot = 48, bw = 26, W = rows.length * slot, top = 20, ch = 64, H = top + ch + 34;
+    const vals = rows.map(r => r[k]);
+    const mx = Math.max(1, ...vals.map(v => Math.abs(v || 0)), ...(need ? rows.map(r => r["Jobs Need"] || 0) : [0]));
+    const first = rows.findIndex(r => r.Kind === "plan");
+    let s = '<svg class="asp-ov-svg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(label) + ' by month: actual, then the plan">';
+    if (first > 0) s += '<line class="asp-ov-now" x1="' + first * slot + '" x2="' + first * slot + '" y1="2" y2="' + (top + ch) + '"/>';
+    rows.forEach((r, i) => {
+      const v = r[k], x = i * slot + (slot - bw) / 2, neg = v != null && v < 0;
+      const h = v == null ? 0 : neg ? 2 : Math.max(1, v / mx * ch), y = top + ch - h;
+      const tip = mLong(r.Month) + (r.Kind === "plan" ? " (plan)" : "") + ": " + (v == null ? "—" : (money ? "$" : "") + Math.round(v).toLocaleString("en-US"))
+        + (need && r["Jobs Need"] != null ? " of " + int0(r["Jobs Need"]) + " needed" : "");
+      if (v != null) s += '<rect class="' + (neg ? "asp-ov-neg" : r.Kind === "plan" ? "asp-ov-p" : "asp-ov-a") + '" x="' + x + '" y="' + y + '" width="' + bw + '" height="' + h + '" rx="3"><title>' + esc(tip) + "</title></rect>";
+      if (need && r["Jobs Need"] != null) { const ny = top + ch - r["Jobs Need"] / mx * ch; s += '<line class="asp-ov-need" x1="' + (x - 4) + '" x2="' + (x + bw + 4) + '" y1="' + ny + '" y2="' + ny + '"><title>' + esc(tip) + "</title></line>"; }
+      const nyl = need && r["Jobs Need"] != null ? top + ch - r["Jobs Need"] / mx * ch : null;      // a needed mark just above the bar: the number goes over it
+      s += '<text class="asp-ov-v" x="' + (x + bw / 2) + '" y="' + ((nyl != null && nyl <= y && nyl > y - 18 ? nyl : y) - 5) + '" text-anchor="middle">' + ovLabel(v, money) + "</text>";
+      s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 15) + '" text-anchor="middle">' + esc(mShort(r.Month)) + "</text>";
+      if (!i || r.Month.slice(5) === "01") s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 30) + '" text-anchor="middle">' + r.Month.slice(0, 4) + "</text>";
+    });
+    return s + "</svg>";
+  }
+  function ovSummary(o, rows) {
+    const A = rows.filter(r => r.Kind === "actual"), P = rows.filter(r => r.Kind === "plan");
+    const W = P.filter(r => r.Month < OP_SEASON_FROM), Se = P.filter(r => r.Month >= OP_SEASON_FROM);
+    const tot = (rs, k) => rs.reduce((t, r) => t + (r[k] || 0), 0), k = o.k;
+    const span = rs => ovSpan(rs.map(r => r.Month));
+    const val = v => (o.money ? bigK(v) : int0(v));
+    const out = [];
+    if (o.stock) {
+      if (A.length) out.push(span(A) + ": " + n1(tot(A, k) / A.length) + " on average, " + int0(A[A.length - 1][k]) + " in " + mShort(A[A.length - 1].Month));
+      if (P.length) out.push("plan " + int0(P[0][k]) + " → " + int0(Math.max(...P.map(r => r[k] || 0))));
+      return out.join(" · ");
+    }
+    if (A.length) out.push(span(A) + ": " + val(tot(A, k)));
+    const e = o.money && A.find(r => r["Ads Est"] === 1);
+    if (e) { const [y, mm] = e.Month.split("-").map(Number), pm = mm === 1 ? (y - 1) + "-12" : y + "-" + String(mm - 1).padStart(2, "0");
+      out.push(mShort(e.Month) + " counts " + mShort(pm) + "'s money for invoices not in yet"); }
+    if (W.length) {
+      let w = "plan " + span(W) + ": " + val(tot(W, k));
+      if (o.need) { const cr = tot(W, "Crews"); w += " of " + int0(tot(W, "Jobs Need")) + " needed" + (cr ? ", ~" + n1(tot(W, k) / cr) + " a crew" : ""); }
+      out.push(w);
+    }
+    if (Se.length) {
+      let v = span(Se) + ": " + val(tot(Se, k));
+      if (o.need) { const cr = tot(Se, "Crews"); v += " of " + int0(tot(Se, "Jobs Need")) + (cr ? ", ~" + n1(tot(Se, k) / cr) + " a crew" : ""); }
+      out.push(v);
+    }
+    return out.join(" · ");
+  }
+  function ovPlatforms() {
+    const pr = S.op.over.filter(r => r.Pool === "All" && r.Platform);
+    if (!pr.length) return "";
+    const months = [...new Set(ovRowsOf("All").map(r => r.Month))];
+    const kind = {}; ovRowsOf("All").forEach(r => { kind[r.Month] = r.Kind; });
+    const keys = OV_PLAT.concat(["Other"]), val = {};
+    pr.forEach(r => { const key = OV_PLAT.includes(r.Platform) ? r.Platform : "Other"; val[r.Month + "|" + key] = (val[r.Month + "|" + key] || 0) + (r.Ads || 0); });
+    const tot = months.map(m => keys.reduce((t, key) => t + (val[m + "|" + key] || 0), 0));
+    const slot = 48, bw = 26, W = months.length * slot, top = 20, ch = 120, H = top + ch + 34, mx = Math.max(1, ...tot);
+    const first = months.findIndex(m => kind[m] === "plan");
+    let s = '<svg class="asp-ov-svg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Marketing money by platform by month: actual, then the plan">';
+    if (first > 0) s += '<line class="asp-ov-now" x1="' + first * slot + '" x2="' + first * slot + '" y1="2" y2="' + (top + ch) + '"/>';
+    months.forEach((m, i) => {
+      const x = i * slot + (slot - bw) / 2;
+      let y = top + ch;
+      keys.forEach((key, j) => {
+        const v = val[m + "|" + key] || 0, h = v / mx * ch;
+        if (h <= 0) return;
+        y -= h;
+        s += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + Math.max(0, h - 1) + '" fill="' + OV_COL[j] + '"' + (kind[m] === "plan" ? ' fill-opacity=".55"' : "")
+          + "><title>" + esc(mLong(m) + (kind[m] === "plan" ? " (plan)" : "") + ": " + platName(key) + " $" + Math.round(v).toLocaleString("en-US")) + "</title></rect>";
+      });
+      s += '<text class="asp-ov-v" x="' + (x + bw / 2) + '" y="' + (y - 5) + '" text-anchor="middle">' + ovLabel(tot[i], true) + "</text>";
+      s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 15) + '" text-anchor="middle">' + esc(mShort(m)) + "</text>";
+      if (!i || m.slice(5) === "01") s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 30) + '" text-anchor="middle">' + m.slice(0, 4) + "</text>";
+    });
+    const key = keys.map((k2, j) => (months.some(m => (val[m + "|" + k2] || 0) > 0) ? '<span><i style="background:' + OV_COL[j] + '"></i>' + esc(platName(k2)) + "</span>" : "")).join("");
+    return '<section class="asp-ov-row"><div class="asp-ov-h"><b>Marketing money by platform</b><span>actual, then the plan; the last month can be short until every invoice is in</span></div>'
+      + '<div class="asp-ov-keys">' + key + "</div>" + s + "</svg></section>";
+  }
+  function overviewHtml() {
+    if (!S.op.over.length) return '<div class="asp-ov"><p class="asp-lead">The month-by-month overview arrives with the next hourly update.</p></div>';
+    const area = OV_AREAS.some(a => a[0] === S.ovArea) ? S.ovArea : "All", rows = ovRowsOf(area);
+    const A = rows.filter(r => r.Kind === "actual"), P = rows.filter(r => r.Kind === "plan");
+    const pills = OV_AREAS.map(([k, t]) => '<button type="button" class="asp-ov-pill' + (k === area ? " on" : "") + '" data-ova="' + k + '">' + esc(t) + "</button>").join("");
+    const keys = '<div class="asp-ov-keys">' + (A.length ? '<span><i class="asp-ov-ka"></i>Actual, ' + esc(ovSpan(A.map(r => r.Month))) + "</span>" : "")
+      + (P.length ? '<span><i class="asp-ov-kp"></i>Plan, ' + esc(mLong(P[0].Month)) + " – " + esc(mLong(P[P.length - 1].Month)) + "</span>" : "")
+      + '<span><i class="asp-ov-kn"></i>Jobs your crews need</span></div>';
+    const body = OV_ROWS.filter(o => area === "All" || !o.co).map(o => '<section class="asp-ov-row"><div class="asp-ov-h"><b>' + esc(o.t) + "</b><span>" + esc(ovSummary(o, rows)) + "</span></div>"
+      + ovBars(rows, o.k, o.money, o.need, o.t) + "</section>").join("");
+    return '<div class="asp-ov"><h2 class="asp-h2">2026 and the plan, month by month</h2><div class="asp-ov-pills" role="group" aria-label="Area">' + pills + "</div>" + keys + body
+      + (area === "All" ? ovPlatforms() : '<p class="asp-lead asp-pl-note">Salespeople, marketing money and profit are company-wide: pick All areas to see them.</p>') + "</div>";
+  }
+  function bindOverview(host) {
+    host.querySelectorAll("[data-ova]").forEach(b => {
+      b.onclick = () => {
+        S.ovArea = b.getAttribute("data-ova");
+        const box = host.querySelector(".asp-ov");
+        if (box) { box.outerHTML = overviewHtml(); bindOverview(host); }
+      };
+    });
   }
 
   /* the numbers he types: crews (per pool, behind a click), jobs a crew and salespeople, by month */
@@ -1458,7 +1538,7 @@
       : '<p class="asp-lead">The Ad Spend Plan\'s numbers aren\'t ready. They are rebuilt with the hourly data run.</p>';
     const cur = op ? opCur() : null;
     host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap)
-      + (op ? verdictHtml(cur) + kpisHtml() + planChartHtml() + timelineHtml(cur) + areasHtml() + weekHtml() + inputsHtml()
+      + (op ? verdictHtml(cur) + overviewHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
           + '<h2 class="asp-h2">The detail</h2>'
           + fold("stand", "This month by area: where the bookings stand", standHtml())
           + fold("pool", "Every month and area in numbers", opPoolHtml()) + fold("ads", "Ad money per platform and state", opAdsHtml())
@@ -1476,7 +1556,7 @@
     bindReview(host);
     bindOp(host);
     foldBind(host);
-    if (op) drawPlanChart(cur);
+    if (op) bindOverview(host);
     if (S.open) {
       const r = d.ch.find(x => x.Family === S.open);
       const box = host.querySelector("#apDetail");
@@ -1495,11 +1575,11 @@
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
         // (the Operating Plan's tables likewise: the page never blocks before they exist)
-        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1 };
-        const [ch, st, mo, cv, cap, kpi, opm, opa, opr] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads"]
+        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1 };
+        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over"]
           .map(k => soft[k] ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
-        S.op = opPrep(opm, opa, opr);
+        S.op = opPrep(opm, opa, opr, opo);
         S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
         await Promise.all([loadReview(), loadInputs()]);
@@ -1691,17 +1771,27 @@
       ".asp-op-fold>.asp-lead{margin-top:10px}",
       /* the plan, read like a plan (2 Dec 2026) */
       ".asp-pl-verdict{font-size:16px;line-height:1.6;max-width:120ch}",
-      ".asp-pl-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}",
-      ".asp-pl-kpi{background:var(--panel-2);border-radius:12px;padding:12px 14px;min-width:0}",
-      ".asp-pl-k{font-size:12.5px;color:var(--muted)}",
-      ".asp-pl-v{font-size:24px;font-weight:800;color:var(--ink);margin:2px 0;font-variant-numeric:tabular-nums}",
-      ".asp-pl-s{font-size:12.5px;color:var(--muted)}",
-      ".asp-pl-chartcard{padding:12px 16px}",
-      ".asp-pl-keys{display:flex;flex-wrap:wrap;gap:16px;font-size:12.5px;color:var(--muted);margin-bottom:6px}",
-      ".asp-pl-keys span{display:flex;align-items:center;gap:6px}",
-      ".asp-pl-kb{display:inline-block;width:11px;height:11px;border-radius:3px}",
-      ".asp-pl-kl{display:inline-block;width:16px;height:3px;border-radius:2px}",
-      ".asp-pl-chart{position:relative;height:240px}",
+      ".asp-ov{margin:16px 0 6px}",
+      ".asp-ov-pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}",
+      ".asp-ov-pill{font:inherit;font-size:13px;padding:5px 14px;border-radius:999px;border:1px solid var(--line-2);background:var(--panel);color:var(--ink);cursor:pointer}",
+      ".asp-ov-pill.on{border-color:var(--blue);color:var(--blue);font-weight:800}",
+      ".asp-ov-keys{display:flex;flex-wrap:wrap;gap:16px;font-size:12.5px;color:var(--muted);margin:2px 0 4px}",
+      ".asp-ov-keys span{display:flex;align-items:center;gap:6px}",
+      ".asp-ov-keys i{display:inline-block;width:11px;height:11px;border-radius:3px}",
+      ".asp-ov-ka{background:var(--blue)}",
+      ".asp-ov-kp{background:var(--blue);opacity:.38}",
+      ".asp-ov-kn{background:var(--neg);height:3px!important;width:16px!important}",
+      ".asp-ov-row{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:10px 14px 2px;margin:8px 0;min-width:0}",
+      ".asp-ov-h{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}",
+      ".asp-ov-h b{font-size:15px;color:var(--ink)}",
+      ".asp-ov-h span{font-size:13px;color:var(--muted)}",
+      ".asp-ov-svg{display:block;width:100%;height:auto;margin-top:4px}",
+      ".asp-ov-v,.asp-ov-m{font-size:12px;fill:var(--muted)}",
+      ".asp-ov-a{fill:var(--blue)}",
+      ".asp-ov-p{fill:var(--blue);fill-opacity:.38}",
+      ".asp-ov-neg{fill:var(--neg)}",
+      ".asp-ov-need{stroke:var(--neg);stroke-width:2.5}",
+      ".asp-ov-now{stroke:var(--line-2);stroke-width:1.5;stroke-dasharray:4 4}",
       ".asp-pl-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}",
       ".asp-pl-card{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:12px 16px;min-width:0;display:flex;flex-direction:column}",
       ".asp-pl-card.asp-pl-cur{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}",
@@ -1733,15 +1823,8 @@
       ".asp-pl-sr{display:grid;grid-template-columns:34px minmax(0,1fr) 92px;align-items:center;gap:8px;font-size:13px;color:var(--ink);margin:3px 0;font-variant-numeric:tabular-nums}",
       ".asp-pl-sr span:last-child{text-align:right;color:var(--muted)}",
       ".asp-pl-note{margin-top:10px}",
-      ".asp-pl-areas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}",
-      ".asp-pl-area{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:12px 16px;min-width:0}",
-      ".asp-pl-area h3{margin:0;font-size:16px;color:var(--ink)}",
-      ".asp-pl-ap{margin-top:10px}",
-      ".asp-pl-al{display:flex;justify-content:space-between;font-size:13px;color:var(--ink);margin-bottom:4px}",
-      ".asp-pl-al span:last-child{font-weight:800}",
-      ".asp-pl-as{font-size:12.5px;color:var(--muted);margin-top:4px}",
-      "@media (max-width:700px){.asp-pl-kpis,.asp-pl-cards{grid-template-columns:1fr}}",
-      "@media (max-width:1100px){.asp-op-cards{grid-template-columns:1fr}.asp-pl-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.asp-pl-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.asp-pl-areas{grid-template-columns:1fr}.asp-pools{grid-template-columns:1fr}.asp-scg{grid-template-columns:1fr}.asp-wi{grid-template-columns:1fr}.asp-cols{grid-template-columns:1fr}.asp-keys{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+      "@media (max-width:700px){.asp-pl-cards{grid-template-columns:1fr}}",
+      "@media (max-width:1100px){.asp-op-cards{grid-template-columns:1fr}.asp-pl-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.asp-pools{grid-template-columns:1fr}.asp-scg{grid-template-columns:1fr}.asp-wi{grid-template-columns:1fr}.asp-cols{grid-template-columns:1fr}.asp-keys{grid-template-columns:repeat(2,minmax(0,1fr))}}",
       "@media (max-width:900px){.asp-grid,.asp-grid3{grid-template-columns:1fr}}",
     ].join("\n");
     document.head.appendChild(st);
