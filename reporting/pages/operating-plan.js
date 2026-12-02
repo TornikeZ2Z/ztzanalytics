@@ -65,10 +65,10 @@
   /* the Operating Plan's marts (src/op_plan.py). The typed crews and floor are NOT a dataset: they come live from /api/_opplan */
   DS.op_month = { table: "mart_opplan_month", cols: ["Month", "Pool", "Crews", "Floor", "Crews Default", "Floor Default", "Pace Rough", "Jobs Need", "Jobs Levers", "Jobs Levers Low", "Jobs Actual",
     "Jobs No Push", "Search Plan", "Search Bookings", "Booked Now", "Booked LY", "Final LY", "Pace", "Book Need", "No Budget", "Angi", "Paid Need", "Desk Rate", "Leads Need", "Leads Have", "Ads", "Ads Now",
-    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY", "Leads Target", "Need Season",
+    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY", "Leads Target", "Need Season", "Return Plan", "Return LY",
     "Bill", "Contribution", "Profit Target", "Profit Levers", "Crews Typed", "Floor Typed", "Update Date"] };
   DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
-    "Bookings Plan", "Mult", "Why", "Cap", "Leads Plan"] };
+    "Bookings Plan", "Mult", "Why", "Cap", "Leads Plan", "Billed Plan"] };
   DS.op_reads = { table: "mart_opplan_reads", cols: ["Pos", "Dept", "Level", "Text", "Metric", "Value"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
@@ -956,8 +956,10 @@
     + "search money gave; search adds its bookings on top, fewer for each extra $1k as it grows, and they need salespeople like any "
     + "lead. This month the push counts only from a week on, the time to move the money. “Without the push” is the same plan with "
     + "Google left as it is.</p>"
-    + "<p><b>Feeding the crews</b> (2 December 2026: “increase marketing so we get more leads and more jobs. we are okay to loose money”): "
-    + "while an area's crews are short, the plan pays up to the move's price for a job, not just its profit. The push is Google Local: "
+    + "<p><b>Feeding the crews</b> (2 December 2026: “increase marketing so we get more leads and more jobs. we are okay to loose money”, then "
+    + "“okay to loose some money on off season to have crews but not too much”): while an area's crews are short, one more job may cost up "
+    + "to its profit plus the crew's pay, so the most it loses is the crew's pay. The return (billed ÷ ad money, each source at its own bill "
+    + "per job) is tracked month by month against last year's. The push is Google Local: "
     + "it is paid per lead and set by area, so more money is more leads, aimed at the areas whose crews are short (up to 2.5 times "
     + "today's). Reddit can grow up to 5 times, Thumbtack and Move Buddha 3 times. Google search holds today's money (the YouTube money "
     + "moves back to search, no raise: Google's leads mix ads and organic). Angi stays as it is (its price can't be raised). Postcards "
@@ -1357,6 +1359,7 @@
   const OP_ROSTER_NOW = { "NJ+NY": 9, "PA+DE+MD": 7, "CT+MA+RI": 3 };      // foremen on the roster, 1 Dec 2026 (src/op_plan.py)
   const OP_HELPERS = 1.7;                                                  // helpers a crew: crews ran 2.7 people in Nov 2026
   const OP_SHORT = { "NJ+NY": "NJ", "PA+DE+MD": "PA", "CT+MA+RI": "CT" };
+  const OP_RETURN_FLOOR = 0.8;                       // a month's return in red under 80% of last year's (src/op_plan.py RETURN_FLOOR)
   function deptHtml() {
     const ms = OP_MONTHS, sc = m => (m >= OP_SEASON_FROM ? " asp-dp-s" : "");
     const head = "<tr><th></th>" + ms.map(m => '<th class="num' + sc(m) + '">' + esc(mShort(m)) + "</th>").join("") + "</tr>";
@@ -1392,9 +1395,9 @@
     S.op.ads.forEach(a => {
       const k = a.Platform, x = by[k] = by[k] || { m: {}, sp: 0, free: true, now: 0, ld: 0 };
       x.now += num(a["Spend Now"]) || 0; x.ld += num(a["Leads Plan"]) || 0;
-      const c = x.m[a.Month] = x.m[a.Month] || { s: 0, l: 0, b: 0, area: {} };
+      const c = x.m[a.Month] = x.m[a.Month] || { s: 0, l: 0, b: 0, v: 0, area: {} };
       const s = num(a["Spend Plan"]) || 0;
-      c.s += s; c.l += num(a["Leads Plan"]) || 0; c.b += num(a["Bookings Plan"]) || 0;
+      c.s += s; c.l += num(a["Leads Plan"]) || 0; c.b += num(a["Bookings Plan"]) || 0; c.v += num(a["Billed Plan"]) || 0;
       if (a.Pool) c.area[a.Pool] = (c.area[a.Pool] || 0) + s;
       x.sp += s; if (s > 0) x.free = false;
     });
@@ -1405,24 +1408,30 @@
     const per = (k, set, f) => { const xs = set.map(m => by[k].m[m]).filter(Boolean); return xs.length ? xs.reduce((t, c) => t + f(c), 0) / set.length : 0; };
     const W = ms.filter(m => m < OP_SEASON_FROM), Se = ms.filter(m => m >= OP_SEASON_FROM);
     const srcRow = k => {
-      const cell = set => { const s = per(k, set, c => c.s), l = per(k, set, c => c.l), b = per(k, set, c => c.b);
-        return "<td class=\"num\">" + (by[k].free ? "—" : kk(s)) + '</td><td class="num">' + int0(l) + '</td><td class="num">' + (l ? pct(b / l) : "—") + '</td><td class="num">' + int0(b) + "</td>"; };
+      const cell = set => { const s = per(k, set, c => c.s), l = per(k, set, c => c.l), b = per(k, set, c => c.b), v = per(k, set, c => c.v);
+        const r = s > 0 ? v / s : null;
+        return "<td class=\"num\">" + (by[k].free ? "—" : kk(s)) + '</td><td class="num">' + int0(l) + '</td><td class="num">' + (l ? pct(b / l) : "—") + '</td><td class="num">' + int0(b) + "</td>"
+          + '<td class="num">' + (r == null ? "—" : r < 2 ? '<span class="asp-neg">' + n1(r) + "×</span>" : n1(r) + "×") + "</td>"; };
       const ar = Se.reduce((o, m) => { const a = (by[k].m[m] || {}).area || {}; OP_POOLS.forEach(p => { o[p] = (o[p] || 0) + (a[p] || 0) / Se.length; }); return o; }, {});
       const where = by[k].free ? "no ad money" : OP_POOLS.some(p => ar[p] > 50) ? OP_POOLS.map(p => OP_SHORT[p] + " " + kk(ar[p])).join(" · ") : "not by state";
       return "<tr><td>" + esc(platName(k)) + "</td>" + cell(W) + cell(Se) + "<td>" + esc(where) + "</td></tr>";
     };
     const tot = set => { const s = set.reduce((t, m) => t + (num(opRow(m, "All").Ads) || 0), 0) / set.length, l = set.reduce((t, m) => t + (num(opRow(m, "All")["Leads All"]) || 0), 0) / set.length;
-      const b = srcs.reduce((t, k) => t + per(k, set, c => c.b), 0);
-      return "<td class=\"num\"><b>" + kk(s) + '</b></td><td class="num"><b>' + int0(l) + '</b></td><td class="num"><b>' + (l ? pct(b / l) : "") + '</b></td><td class="num"><b>' + int0(b) + "</b></td>"; };
-    const srcTbl = '<div class="asp-dp-wrap"><table class="asp-dp asp-dp-src"><thead><tr><th rowspan="2">Source</th><th colspan="4" class="num">' + esc(mRange(W)) + ', a month</th><th colspan="4" class="num asp-dp-s">'
-      + esc(mRange(Se)) + ', a month</th><th rowspan="2">Where the money goes, ' + esc(mRange(Se)) + '</th></tr><tr><th class="num">Money</th><th class="num">Leads</th><th class="num">Book</th><th class="num">Bookings</th>'
-      + '<th class="num asp-dp-s">Money</th><th class="num asp-dp-s">Leads</th><th class="num asp-dp-s">Book</th><th class="num asp-dp-s">Bookings</th></tr></thead><tbody>'
+      const b = srcs.reduce((t, k) => t + per(k, set, c => c.b), 0), v = srcs.reduce((t, k) => t + (by[k].free ? 0 : per(k, set, c => c.v)), 0);
+      return "<td class=\"num\"><b>" + kk(s) + '</b></td><td class="num"><b>' + int0(l) + '</b></td><td class="num"><b>' + (l ? pct(b / l) : "") + '</b></td><td class="num"><b>' + int0(b) + "</b></td>"
+        + '<td class="num"><b>' + (s ? n1(v / s) + "×" : "") + "</b></td>"; };
+    const srcTbl = '<div class="asp-dp-wrap"><table class="asp-dp asp-dp-src"><thead><tr><th rowspan="2">Source</th><th colspan="5" class="num">' + esc(mRange(W)) + ', a month</th><th colspan="5" class="num asp-dp-s">'
+      + esc(mRange(Se)) + ', a month</th><th rowspan="2">Where the money goes, ' + esc(mRange(Se)) + '</th></tr><tr><th class="num">Money</th><th class="num">Leads</th><th class="num">Book</th><th class="num">Bookings</th><th class="num">Return</th>'
+      + '<th class="num asp-dp-s">Money</th><th class="num asp-dp-s">Leads</th><th class="num asp-dp-s">Book</th><th class="num asp-dp-s">Bookings</th><th class="num asp-dp-s">Return</th></tr></thead><tbody>'
       + paid.map(srcRow).join("") + free.map(srcRow).join("") + "<tr><td><b>All sources</b></td>" + tot(W) + tot(Se) + "<td></td></tr></tbody></table></div>"
       + (stopped.length ? '<p class="asp-lead asp-pl-note">Stopped: ' + esc(listAnd(stopped.map(platName))) + " (they brought no bookings for the money). Google counts its organic leads too: we can't split them from the ads.</p>" : "");
     const lt = m => num(opRow(m, "All")["Leads Target"]);
-    const mkt = sec("Marketing", "every source; Google Local is the push, by area; postcards are drops to big houses; the money rises only while one more job costs less than the move", srcTbl + tbl(
+    const mkt = sec("Marketing", "every source; Google Local is the push, by area; postcards are drops to big houses; while crews are short one more job may cost up to its profit plus the crew's pay; return = billed ÷ ad money, red under 80% of last year's (2× for a source)", srcTbl + tbl(
       row("Money, all sources", m => kk(num(opRow(m, "All").Ads)))
       + paid.slice(0, 8).map(k => row("&nbsp;&nbsp;" + esc(platName(k)), m => kk((by[k].m[m] || {}).s || 0))).join("")
+      + row("Return on ad money, the plan", m => { const r = num(opRow(m, "All")["Return Plan"]), y = num(opRow(m, "All")["Return LY"]);
+          return r == null ? "—" : y != null && r < OP_RETURN_FLOOR * y ? '<span class="asp-neg">' + n1(r) + "×</span>" : n1(r) + "×"; })
+      + row("Return, last year", m => { const y = num(opRow(m, "All")["Return LY"]); return y == null ? "—" : n1(y) + "×"; })
       + row("Leads, the plan", m => int0(num(opRow(m, "All")["Leads All"])))
       + (ms.some(m => lt(m) != null) ? row("Leads, the Season 2027 plan", m => (lt(m) != null ? int0(lt(m)) : "")) : "")));
     // price and finance
@@ -1622,8 +1631,8 @@
     const fold = (k, title, html, open) => '<details class="asp-more asp-op-fold" data-fold="' + k + '"' + (S.folds[k] || open ? " open" : "") + "><summary>" + title + "</summary>" + html + "</details>";
     /* everything the Ad Spend Plan showed, unchanged, under one fold */
     const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces this older section where they differ: Google holds its money (the YouTube '
-      + "money back on search), not a 30% test; Google Local is the push, by area; while an area's crews are short the plan pays up to the move's price "
-      + "for a job; postcards are drops to big houses (this section's own figures leave postcards apart).</p>"
+      + "money back on search), not a 30% test; Google Local is the push, by area; while an area's crews are short the plan pays up to a job's contribution "
+      + "plus the crew's pay; postcards are drops to big houses (this section's own figures leave postcards apart).</p>"
       + plainHtml(d) + keyNumbersHtml() + projectsHtml()
       + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
       + "what one more booking costs, the calculator, the crew pools, the Season 2027 check</summary>"
