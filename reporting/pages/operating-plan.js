@@ -74,7 +74,7 @@
   DS.op_mx = { table: "mart_opplan_matrix", cols: ["Month", "Matrix", "Row", "Col", "Value", "Note"] };
   DS.op_base = { table: "mart_opplan_base", cols: ["Month", "Base", "Name", "Branch", "Pool", "Kind", "Crews", "Crews Default", "Crews Typed", "Hires",
     "Season Crews", "Jobs Need", "Jobs", "Leads", "Ads", "Profit", "Share", "Demand Share", "Push", "Served By", "Crews Now", "Lat", "Lon",
-    "Bookings", "Short", "Ads Now", "Jobs Served"] };
+    "Bookings", "Short", "Ads Now", "Jobs Served", "Jobs Other Areas", "Drive Cost"] };
   // per base (3 Dec 2026, his "do everything on each base - not on state level"): a base's own area from each lead's pickup
   // zip; the zips carry their 12 months by platform, and the playbook is a row per base and platform. The bridge drops a
   // column a mart doesn't have yet, and a missing table loads as no rows, so the page never waits on the engine.
@@ -2573,24 +2573,37 @@
       + (wk ? '<div class="asp-todo-wk"><div class="asp-pjh">This week</div>' + wk + "</div>" : "") + "</section>";
   }
   /* each base that month: its crews, what they need, what its own area brings, the short and its step */
+  /* each base this month (3 Dec 2026, his "the crew is not 'tied' to a base ... the job will be more expensive, less
+     profitable but it will keep foreman fed"): its crews, what they need, what its own area brings, what its crews do (its
+     own area's jobs they're nearest to, plus jobs from other areas within reach, across the NJ/PA line too), the extra
+     drive those cost, and the short */
   function baseTableHtml(m) {
     const sel = opSel(), bs = opBases().filter(b => !sel || sel.includes(b.key));
     if (!bs.length) return "";
     const has = ((S.op && S.op.base) || []).some(r => r.Kind === "plan" && num(r["Jobs Served"]) != null);
+    let tDrive = 0, tOther = 0;
     const body = bs.map(b => {
       const r = opBaseRow(m, b.key), c = opCrewsBase(m, b.key).v || 0, by = r["Served By"], x = opNums(m, [b.key]);
-      const own = num(r.Jobs), served = has ? (num(r["Jobs Served"]) || 0) - (own || 0) : 0;
+      const own = num(r.Jobs), does = has ? num(r["Jobs Served"]) : null, oth = num(r["Jobs Other Areas"]), drv = num(r["Drive Cost"]);
+      if (c) { tDrive += drv || 0; tOther += oth || 0; }
       return "<tr><td><b>" + esc(b.name) + '</b> <span class="asp-faint">' + esc(OP_BRANCH_SAY[b.branch] || "") + '</span></td><td class="num">' + (c ? n1(c) : "—")
-        + '</td><td class="num">' + (c ? int0(x.need) : "—") + '</td><td class="num">' + int0(own) + (served > 0.5 ? ' <span class="asp-faint" title="jobs from nearby bases\' areas its crews take: a base with no crews, or more than another base\'s crews need">+' + int0(served) + " from nearby areas</span>" : "")
-        + '</td><td class="num">' + (c ? (x.short > 0.5 ? '<span class="asp-neg">' + int0(x.short) + "</span>" : "covered") : "—") + "</td><td>"
+        + '</td><td class="num">' + (c ? int0(x.need) : "—") + '</td><td class="num">' + int0(own) + "</td>"
+        + '<td class="num">' + (c && does != null ? "<b>" + int0(does) + "</b>" : "—") + '</td><td class="num">' + (c && oth != null && oth >= 0.5 ? int0(oth) : "—")
+        + '</td><td class="num">' + (c && drv != null && drv >= 50 ? money(drv) : "—") + "</td>"
+        + '<td class="num">' + (c ? (x.short > 0.5 ? '<span class="asp-neg">' + int0(x.short) + "</span>" : "covered") : "—") + "</td><td>"
         + (by ? '<span class="asp-faint">worked from ' + esc((opBases().find(z => z.key === by) || {}).name || by) + "</span>"
           : '<span class="asp-step" style="--c:' + OP_PUSH_COL[opBaseStep(m, b.key)] + '">' + esc(OP_PUSH_SAY[opBaseStep(m, b.key)]) + "</span>") + "</td></tr>";
     }).join("");
     return '<section class="asp-ov-row"><div class="asp-ov-h"><b>Each base in ' + esc(mLong(m)) + "</b><span>its crews, the jobs they need, what its own area brings "
-      + "(from each lead's pickup zip) and the short; a base with no crews yet is worked from the nearest base that has them</span></div>"
+      + "(each lead's pickup zip) and what its crews do: the jobs they're nearest to within " + int0(OP_REACH) + " miles, from any area, across the NJ/PA line too. "
+      + "A job from another area is quoted from that area's base, so the extra drive is ours (about $" + OP_DRIVE.toFixed(2) + " a mile each way, an assumption)</span></div>"
       + '<div class="asp-scroll"><table class="asp-t"><thead><tr><th>Base</th><th class="num">Crews</th><th class="num">Jobs needed</th><th class="num">Its area brings</th>'
-      + '<th class="num">Short</th><th>Step</th></tr></thead><tbody>' + body + "</tbody></table></div></section>";
+      + '<th class="num">Its crews do</th><th class="num">From other areas</th><th class="num">Extra drive</th><th class="num">Short</th><th>Step</th></tr></thead><tbody>' + body
+      + "</tbody></table></div>"
+      + (has && tOther >= 0.5 ? '<p class="asp-lead">Crews working other areas this month: about <b>' + int0(tOther) + "</b> jobs, <b>" + money(tDrive)
+        + "</b> of extra drive (less profit per job, crews fed).</p>" : "") + "</section>";
   }
+  const OP_REACH = 45, OP_DRIVE = 2.5;     // src/op_plan.py CREW_REACH_MILES and DRIVE_PER_MILE
   /* salespeople to recruit, month by month (the HR side of the desk) */
   function hrSalesHtml() {
     const ms = OP_MONTHS, dk = i => (i >= 0 && i < ms.length ? opDesk(ms[i]).v || 0 : 0), add = i => (i > 0 ? Math.max(0, dk(i) - dk(i - 1)) : 0);
