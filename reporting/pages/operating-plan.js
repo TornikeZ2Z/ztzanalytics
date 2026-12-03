@@ -1882,15 +1882,17 @@
     ["Moving lead marketplaces (3 tests)", 15000, 700, "Thumbtack and Move Buddha", "Open pay-per-lead accounts on three moving marketplaces ($5k a month each), zips of the short bases only; keep the two that book under $1,000."],
     ["Paid referrals: realtors and property managers", 2500, 150, "Recommended", "Pay $150 for each booked job a realtor or property manager sends; start with the agents near Tinton Falls, Oakland and New Haven."],
   ];
-  const OP_NEW_FROM = "2027-01";
+  const OP_NEW_FROM = "2027-01", OP_NEW_RAMP = [0.5, 0.75];   // src/op_plan.py NEW_FROM, NEW_RAMP: half, then three quarters while it learns
+  const opNewRamp = m => { if (m < OP_NEW_FROM) return 0; const k = OP_MONTHS.indexOf(m) - OP_MONTHS.indexOf(OP_NEW_FROM); return k >= 0 && k < OP_NEW_RAMP.length ? OP_NEW_RAMP[k] : 1; };
   function newSourcesHtml(m) {
-    const on = m >= OP_NEW_FROM;
+    const on = m >= OP_NEW_FROM, rp = opNewRamp(m);
     const rows = OP_NEW.map(([n, amt, cpb, like, how]) => "<tr><td><b>" + esc(n) + '</b><div class="asp-pb-how">priced like ' + esc(like) + "</div></td>"
-      + '<td class="num">' + (on ? kk(amt) : "—") + '</td><td class="num">' + money(cpb) + '</td><td class="num">' + (on ? int0(amt / cpb) : "—") + "</td>"
+      + '<td class="num">' + (on ? kk(amt) : "—") + '</td><td class="num">' + money(cpb) + '</td><td class="num">' + (on ? int0(amt / cpb * rp) : "—") + "</td>"
       + '<td class="asp-pb-do">' + esc(on ? how : "Starts in January: line it up in " + mLong(m) + ". " + how) + "</td></tr>").join("");
-    const tm = OP_NEW.reduce((t, x) => t + x[1], 0), tb = OP_NEW.reduce((t, x) => t + x[1] / x[2], 0);
+    const tm = OP_NEW.reduce((t, x) => t + x[1], 0), tb = OP_NEW.reduce((t, x) => t + x[1] / x[2], 0) * (on ? rp : 1);
     return '<section class="asp-ov-row"><div class="asp-ov-h"><b>New sources to test · from January</b><span>sources we haven\'t run, each a test with a '
-      + "budget and a cost per booking assumed from the nearest source we know; the hourly update reads their real leads once they come in</span></div>"
+      + "budget and a cost per booking assumed from the nearest source we know, half of it in the first month and three quarters in the second "
+      + "while it learns; the hourly update reads their real leads once they come in</span></div>"
       + '<div class="asp-scroll"><table class="asp-t asp-pb"><thead><tr><th>Source</th><th class="num">A month</th><th class="num">Assumed $ a booking</th>'
       + '<th class="num">Bookings a month</th><th>How to start it</th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td>All new sources</td><td class="num">'
       + kk(tm) + '</td><td></td><td class="num">' + int0(tb) + "</td><td></td></tr></tfoot></table></div></section>";
@@ -2595,7 +2597,8 @@
           : '<span class="asp-step" style="--c:' + OP_PUSH_COL[opBaseStep(m, b.key)] + '">' + esc(OP_PUSH_SAY[opBaseStep(m, b.key)]) + "</span>") + "</td></tr>";
     }).join("");
     return '<section class="asp-ov-row"><div class="asp-ov-h"><b>Each base in ' + esc(mLong(m)) + "</b><span>its crews, the jobs they need, what its own area brings "
-      + "(each lead's pickup zip) and what its crews do: the jobs they're nearest to within " + int0(OP_REACH) + " miles, from any area, across the NJ/PA line too. "
+      + "(each lead's pickup zip) and what its crews do: each zip goes to the nearest crews within " + int0(OP_REACH) + " miles, from any area, across the NJ/PA line too; "
+      + "a zip with no crews that near is worked by the base that works its area. "
       + "A job from another area is quoted from that area's base, so the extra drive is ours (about $" + OP_DRIVE.toFixed(2) + " a mile each way, an assumption)</span></div>"
       + '<div class="asp-scroll"><table class="asp-t"><thead><tr><th>Base</th><th class="num">Crews</th><th class="num">Jobs needed</th><th class="num">Its area brings</th>'
       + '<th class="num">Its crews do</th><th class="num">From other areas</th><th class="num">Extra drive</th><th class="num">Short</th><th>Step</th></tr></thead><tbody>' + body
@@ -2628,9 +2631,12 @@
       if (r) { t += num(r.Booked) || 0; any = true; } }); return any ? t : null; };
     const days = [...new Set(T.map(r => num(r.Day)))].sort((a, b) => a - b), last = days[days.length - 1];
     const nowDays = [...new Set(T.filter(r => r.Kind === "now").map(r => num(r.Day)))], today = Math.max(...nowDays);
-    const need = val("need", 0), have = val("now", today), lyEnd = val("ly", last), lyToday = val("ly", today);
+    // last year up to the day before today's date: today isn't over, and the month table's pace counts last year the same
+    // way (Fable, 3 Dec 2026: last year's whole day 3 against our part of it read 119 here and 108 there); the days left
+    // include today
+    const need = val("need", 0), have = val("now", today), lyEnd = val("ly", last), lyToday = val("ly", today - 1);
     if (have == null) return "";
-    const left = need != null ? Math.max(0, need - have) : null, rest = Math.max(1, last - today);
+    const left = need != null ? Math.max(0, need - have) : null, rest = Math.max(1, last - today + 1);
     const lyRest = lyEnd != null && lyToday != null ? lyEnd - lyToday : null;
     const W = 640, H = 210, pad = 46, top = Math.max(need || 0, lyEnd || 0, have) * 1.1 || 1;
     const x = d => pad + (W - pad - 8) * d / last, y = v => H - 22 - (H - 34) * v / top;
@@ -2650,9 +2656,10 @@
       + '<circle class="asp-tr-dot" cx="' + x(today).toFixed(1) + '" cy="' + y(have).toFixed(1) + '" r="4"><title>' + esc("Day " + today + ": " + int0(have) + " booked") + "</title></circle>"
       + ticks + "</svg>";
     // by base: the bases picked (every base with a need when none is picked)
+    // a booking counts at the base whose crews work its zip, so an area with no crews has no row of its own
     const bs = opBases().filter(b => (!sel || sel.includes(b.key)) && T.some(r => r.Base === b.key));
     const g = (b, kind, day) => { const r = T.find(x => x.Base === b && x.Kind === kind && num(x.Day) === day); return r ? num(r.Booked) : null; };
-    const brow = b => { const n = g(b.key, "need", 0), h = g(b.key, "now", today) || 0, l = g(b.key, "ly", today), still = n != null ? Math.max(0, n - h) : null;
+    const brow = b => { const n = g(b.key, "need", 0), h = g(b.key, "now", today) || 0, l = g(b.key, "ly", today - 1), still = n != null ? Math.max(0, n - h) : null;
       return "<tr><td>" + esc(b.name) + '</td><td class="num">' + (n != null ? int0(n) : "—") + '</td><td class="num"><b>' + int0(h) + '</b></td><td class="num">' + (l != null ? int0(l) : "—")
         + '</td><td class="num">' + (still != null ? int0(still) : "—") + '</td><td class="num">' + (still != null ? n1(still / rest) : "—") + "</td></tr>"; };
     const say = need != null
@@ -2663,7 +2670,7 @@
       + "against the crews' need (dashed: the path from today); last year's month in grey; " + (sel ? "the bases picked" : "every base") + "</span></div>"
       + '<p class="asp-lead">' + say + " A booking now is mostly a move later this month or next; what fills this month is how many of this week's leads book.</p>"
       + svg + (bs.length ? '<div class="asp-scroll"><table class="asp-t asp-tr-t"><thead><tr><th>Base</th><th class="num">Need</th><th class="num">Booked</th>'
-      + '<th class="num">Last year, same day</th><th class="num">Still to book</th><th class="num">A day</th></tr></thead><tbody>' + bs.map(brow).join("") + "</tbody></table></div>" : "")
+      + '<th class="num">Last year, same point</th><th class="num">Still to book</th><th class="num">A day</th></tr></thead><tbody>' + bs.map(brow).join("") + "</tbody></table></div>" : "")
       + "</section>";
   }
   function leversHtml() {
@@ -2728,9 +2735,14 @@
       const r = row1(ln), mo = at(ln, m), total = num(r["Total Now"]), goal = num(r.Goal), gm = r["Goal Month"];
       const plan = num(mo["Reviews Plan"]), target = num(mo["Reviews Target"]), need = num(mo["Needed A Month"]);
       const left = gm ? OP_MONTHS.filter(x => x >= opCur() && x < gm) : [];
-      const reach = gm && total != null ? total + left.reduce((t, x) => t + (num(at(ln, x)["Reviews Plan"]) || 0), 0) : null;
+      // what the listing gets by its goal month: the plan's reviews, Yelp's target from the month it starts (Fable, 3 Dec
+      // 2026: Yelp read short on today's rate though the page asks for its target); a listing nobody is asked for after
+      // a move (no reviews in 6 months) isn't short, it isn't planned
+      const got = x => { const r2 = at(ln, x), t = num(r2["Reviews Target"]); return t != null ? t : num(r2["Reviews Plan"]) || 0; };
+      const reach = gm && total != null ? total + left.reduce((t, x) => t + got(x), 0) : null;
+      const planned = num(r.Rate) > 0 || OP_MONTHS.some(x => num(at(ln, x)["Reviews Target"]) > 0);
       const status = goal == null || reach == null ? "—" : reach >= goal - 0.5 ? '<span class="rs-pill ok">on track</span>'
-        : '<span class="rs-pill bad">short ' + int0(goal - reach) + "</span>";
+        : !planned ? '<span class="rs-pill mute">not planned</span>' : '<span class="rs-pill bad">short ' + int0(goal - reach) + "</span>";
       const g = group(ln), sec = g !== last ? '<tr class="asp-rv-g"><td colspan="8">' + head[g] + "</td></tr>" : "";
       last = g;
       const ask = r.Platform === "Yelp" ? "ask out loud on every job (no link allowed)"
