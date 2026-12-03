@@ -960,13 +960,19 @@
     + "<p><b>Feeding the crews</b> (2 December 2026: “increase marketing so we get more leads and more jobs. we are okay to loose money”, then "
     + "on 3 December “main thing is to get jobs and keep crew fed”): while an area's crews are short, one more job may cost up to the move's "
     + "price. The return (billed ÷ ad money, each source at its own bill per job) is tracked month by month against last year's, so the "
-    + "cost of feeding the crews stays in view. The push is Google Local: "
-    + "it is paid per lead and set by area, so more money is more leads, aimed at the areas whose crews are short (up to 2.5 times "
-    + "today's). Reddit can grow up to 5 times, Thumbtack and Move Buddha 3 times. Google search holds today's money (the YouTube money "
-    + "moves back to search, no raise: Google's leads mix ads and organic). Angi stays as it is (its price can't be raised). Postcards "
-    + "are drops to the big houses we target: a February drop like last winter's, and the Season 2027 plan's drops from April. "
-    + "Above what each source has ever spent this is an estimate, so it rises in steps and is read every two weeks. Experienced "
-    + "salespeople get up to the 70% target of the leads (they had 46% in November).</p>"
+    + "cost of feeding the crews stays in view.</p>"
+    + "<p><b>Lead provider types</b> (3 December 2026: “google local is pay per lead - thumbtack also, yelp is like put budget and receive "
+    + "leads ... the conversion is the same if the resourse is there”, “the only issue is the manpower”, “on off-season, we can turn on that "
+    + "shitty lead providers ... and on season we can turn them off”). Pay-per-lead sources (Google Local, Thumbtack, Move Buddha) and "
+    + "budget sources (Yelp, Reddit, Meta) bring leads one for one with the money, at each one's own price a lead and booking rate: "
+    + "Google Local ran $60–90 a lead from $4k to $20k a month in 2025–26. So the plan raises them, cheapest booking first, as far "
+    + "as each area's crews need and as far as the salespeople can work (300 leads each: a lead nobody can work books nothing). "
+    + "The weak providers (Angi, Thumbtack, Move Buddha and Meta book 2–10% of their leads) run October–April to keep the salespeople "
+    + "busy and are off May–September, when their time belongs to better leads. Google search holds its money (its leads mix ads and "
+    + "organic), Angi keeps its flat price while it runs, and postcards are drops to the big houses we target: a February drop like last "
+    + "winter's, and the Season 2027 plan's drops from April. The plan puts each month's money where the crews need it; money far "
+    + "above what a source has ever spent is the plan's bet, so marketing should raise it in steps and read the leads and bookings "
+    + "every week. Experienced salespeople get up to the 70% target of the leads (they had 46% in November).</p>"
     + "<p><b>Where we stand</b> compares today's bookings for the month with the same day last year and with how that month ended. "
     + "Today's bookings count the software's booked jobs where it has more than Moveboard. "
     + "The pace is in jobs (bookings × the jobs a booking brings). With fewer than 15 bookings at this point last year it is only rough, and the page says so.</p>"
@@ -1392,8 +1398,9 @@
       + row("HR recruits salespeople", (m, i) => dash(i + 1 < ms.length && dAdd(i + 1) ? int0(dAdd(i + 1)) : ""))
       + row("Leads each a month", (m, i) => { const L = num(opRow(m, "All")["Leads All"]); return L != null && dk(i) ? int0(L / dk(i)) : "—"; })));
     // marketing: every source, month by month (one table, switched by what it shows)
-    const mkt = sec("Marketing", "every source by month; Google Local is the push, by area; postcards are drops to big houses; while crews are short "
-      + "one more job may cost up to the move's price; return = billed ÷ ad money, red under 2× for a source and under 80% of last year's for all", srcMonthsHtml());
+    const mkt = sec("Marketing", "every source by month, by its type: pay per lead and budget sources rise with the money as far as the crews need "
+      + "and the salespeople can work; the weak ones run Oct–Apr, off May–Sep; return = billed ÷ ad money, red under 2× for a source and under "
+      + "80% of last year's for all", srcMonthsHtml());
     // price and finance
     const price = sec("Price", "planned, not live", tbl(row("Step", m => (OP_PRICE[m] ? '<span class="asp-dp-txt">' + esc(OP_PRICE[m]) + "</span>" : m === "2027-06" ? '<span class="asp-dp-txt">Prices up where crews are full</span>' : ""))));
     const fin = sec("Finance", "the plan's profit: jobs × the month's bill at 69%, less $500 a job, ads and $69k overhead", tbl(
@@ -1405,6 +1412,10 @@
   /* every source by month (3 Dec 2026, his "this things should be kinda combined" and "i need montlhy view of the top
      matrix"): one table, a source a row and a month a column, switched between money, leads, bookings, booking rate and
      return, each period's month on the right; it replaced the every-source table and the month-by-month money table */
+  // each source's type (3 Dec 2026, src/op_plan.py PROVIDER_TYPE and WEAK_FAMS)
+  const OP_TYPE = { "Google Local": "pay per lead", Thumbtack: "pay per lead", "Move Buddha": "pay per lead", Yelp: "budget", Reddit: "budget",
+    Meta: "budget", Pinterest: "budget", Google: "budget, held", Angi: "flat price", "Post Card": "drops", BBB: "listing", Birdeye: "listing" };
+  const OP_WEAK = { Angi: 1, Thumbtack: 1, "Move Buddha": 1, Meta: 1 };
   const SV_VIEWS = [["money", "Money"], ["leads", "Leads"], ["book", "Bookings"], ["rate", "Booking rate"], ["ret", "Return"]];
   function srcMonthsHtml() {
     const ms = OP_MONTHS, view = SV_VIEWS.some(v => v[0] === S.srcView) ? S.srcView : "money";
@@ -1475,7 +1486,7 @@
     const pills = '<div class="asp-ov-pills">' + SV_VIEWS.map(([v, t]) => '<button type="button" class="asp-ov-pill' + (v === view ? " on" : "") + '" data-srcv="' + v + '">'
       + t + "</button>").join("") + "</div>";
     return '<div class="asp-sv">' + pills + '<div class="asp-dp-wrap"><table class="asp-dp asp-sv-tb"><thead>' + head + "</thead><tbody>"
-      + grp("With ad money") + paid.map(k => line(esc(platName(k)), [k])).join("")
+      + grp("With ad money") + paid.map(k => line(esc(platName(k)) + (OP_TYPE[k] ? " <small>" + esc(OP_TYPE[k]) + (OP_WEAK[k] ? ", off May–Sep" : "") + "</small>" : ""), [k])).join("")
       + grp("Sources with no ad money") + freeTop.map(k => line(esc(platName(k)), [k])).join("")
       + (freeRest.length ? line('<span title="' + esc(listAnd(freeRest.map(platName))) + '">Other sources with no ad money</span>', freeRest) : "")
       + allRow + more + "</tbody></table></div>"
@@ -1514,7 +1525,8 @@
     const body1 = rates.map(b => '<tr' + (b === rNow ? ' class="asp-mx-now"' : "") + "><td>" + pct(b) + (b === rNow ? " <small>≈ the plan's</small>" : "") + "</td>"
       + fills.map(f => {
         const c = at("money", b, f), v = c ? c.Value : null;
-        if (v == null) return '<td class="num asp-mx-out" title="Out of reach: every source at the most it has shown still falls short">—</td>';
+        if (v == null) return '<td class="num asp-mx-out" title="' + (c && c.Note === "desk" ? "Out of reach: more leads than the salespeople can work"
+          : "Out of reach: every source at the most it has shown still falls short") + '">—</td>';
         return '<td class="num ' + (v <= meta.ads ? "asp-mx-lo" : "asp-mx-hi") + '">' + kk(v) + "</td>";
       }).join("") + "</tr>").join("");
     const money = '<p class="asp-mx-p"><b>Ad money a month, by booking rate and how full the crews are.</b> 100% full is ' + n1(meta.crews) + " crews × "
@@ -1522,7 +1534,7 @@
       + kk(meta.ads) + ": as a steady month (its bookings its jobs) about " + int0(meta.jobs) + " jobs, " + pct(fillNow) + " full. "
       + "At that booking rate ads can fill at most about <b>" + pct(fillMax) + "</b> of the crews; a better booking rate opens the next columns.</p>"
       + '<div class="asp-dp-wrap"><table class="asp-dp asp-mx-t"><thead>' + head1 + "</thead><tbody>" + body1 + "</tbody></table></div>"
-      + '<p class="asp-mx-n">Green: less money than the plan\'s ' + kk(meta.ads) + "; red: more; grey —: out of reach, no amount of ad money gets there. Each source's "
+      + '<p class="asp-mx-n">Green: less money than the plan\'s ' + kk(meta.ads) + "; red: more; grey —: out of reach, no amount of ad money gets there or the salespeople couldn't work the leads. Each source's "
       + "bookings follow its own past response, up to the most its money has shown it can take; Google search, Angi, postcards and the free sources "
       + "stay as planned (" + kk(meta.fixed_ads) + "); no source drops below 70% of its money. Every area together: one area can still be short "
       + "where another has room. Giga's version bought every lead at one price.</p>";
@@ -2000,6 +2012,7 @@
       ".asp-sv-tb th small{display:block;font-weight:400;font-size:12px}",
       ".asp-sv-tb .asp-sv-p{border-left:1px solid var(--line-2)}",
       ".asp-sv-g td{color:var(--muted);font-size:12px;padding-top:10px}",
+      ".asp-sv-tb td:first-child small{display:block;color:var(--muted);font-size:12px;font-weight:400}",
       ".asp-sv-t td{border-top:1px solid var(--line-2)}",
       ".asp-mx-t th small{display:block;font-weight:400;font-size:12px}",
       ".asp-mx-t td small{font-weight:400;color:var(--muted)}",
