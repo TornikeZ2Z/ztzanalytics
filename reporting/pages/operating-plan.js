@@ -971,8 +971,8 @@
     + "Google Local ran $60–90 a lead from $4k to $20k a month in 2025–26. So the plan raises them, cheapest booking first, as far "
     + "as each area's crews need and as far as the salespeople can work (300 leads each: a lead nobody can work books nothing). "
     + "The weak providers (Angi, Thumbtack, Move Buddha and Meta book 2–10% of their leads) run October–April to keep the salespeople "
-    + "busy and are off May–September, when their time belongs to better leads. Google search holds its money (its leads mix ads and "
-    + "organic), Angi keeps its flat price while it runs, and postcards are drops to the big houses we target: a February drop like last "
+    + "busy and are off May–September, when their time belongs to better leads. Google search doubles to $28k a month (his word, 3 December; "
+    + "its leads mix ads and organic), Angi keeps its flat price while it runs, and postcards are drops to the big houses we target: a February drop like last "
     + "winter's, and the Season 2027 plan's drops from April. The plan puts each month's money where the crews need it; money far "
     + "above what a source has ever spent is the plan's bet, so marketing should raise it in steps and read the leads and bookings "
     + "every week. Experienced salespeople get up to the 70% target of the leads (they had 46% in November).</p>"
@@ -1274,8 +1274,18 @@
     if (money) return sg + (a >= 999500 ? (a / 1e6).toFixed(1) + "M" : Math.round(a / 1000) + "k");
     return sg + (a >= 9950 ? Math.round(a / 1000) + "k" : a >= 1000 ? (a / 1000).toFixed(1) + "k" : String(Math.round(a)));
   }
-  function ovBars(rows, k, money, need, label) {
-    const slot = 48, bw = 26, W = rows.length * slot, top = 20, ch = 64, H = top + ch + 34;
+  /* ZP-25 (3 Dec 2026), his words: "wherever there are small numbers - like for sales person from 8 to 9 ets show +1 so
+     they can easily figure it out. for big numbers, like 75K to 80K - show percentage increase" */
+  function opChg(v, prev, mode) {
+    if (v == null || prev == null || !isFinite(v) || !isFinite(prev)) return null;
+    if (mode === "abs") { const d = Math.round(v - prev); return d ? { t: (d > 0 ? "+" : "−") + Math.abs(d), up: d > 0 } : null; }
+    if (prev <= 0) return null;
+    const p = Math.round((v / prev - 1) * 100);
+    return p ? { t: (p > 0 ? "+" : "−") + Math.abs(p) + "%", up: p > 0 } : null;
+  }
+  const opChgHtml = (v, prev, mode) => { const c = opChg(v, prev, mode); return c ? ' <span class="asp-chg ' + (c.up ? "asp-chg-up" : "asp-chg-dn") + '">' + c.t + "</span>" : ""; };
+  function ovBars(rows, k, money, need, label, mode) {
+    const slot = 48, bw = 26, W = rows.length * slot, top = 30, ch = 64, H = top + ch + 34;
     const vals = rows.map(r => r[k]);
     const mx = Math.max(1, ...vals.map(v => Math.abs(v || 0)), ...(need ? rows.map(r => r["Jobs Need"] || 0) : [0]));
     const first = rows.findIndex(r => r.Kind === "plan");
@@ -1289,7 +1299,10 @@
       if (v != null) s += '<rect class="' + (neg ? "asp-ov-neg" : r.Kind === "plan" ? "asp-ov-p" : "asp-ov-a") + '" x="' + x + '" y="' + y + '" width="' + bw + '" height="' + h + '" rx="3"><title>' + esc(tip) + "</title></rect>";
       if (need && r["Jobs Need"] != null) { const ny = top + ch - r["Jobs Need"] / mx * ch; s += '<line class="asp-ov-need" x1="' + (x - 4) + '" x2="' + (x + bw + 4) + '" y1="' + ny + '" y2="' + ny + '"><title>' + esc(tip) + "</title></line>"; }
       const nyl = need && r["Jobs Need"] != null ? top + ch - r["Jobs Need"] / mx * ch : null;      // a needed mark just above the bar: the number goes over it
-      s += '<text class="asp-ov-v" x="' + (x + bw / 2) + '" y="' + ((nyl != null && nyl <= y && nyl > y - 18 ? nyl : y) - 5) + '" text-anchor="middle">' + ovLabel(v, money) + "</text>";
+      const ly = (nyl != null && nyl <= y && nyl > y - 18 ? nyl : y) - 5;
+      s += '<text class="asp-ov-v" x="' + (x + bw / 2) + '" y="' + ly + '" text-anchor="middle">' + ovLabel(v, money) + "</text>";
+      const c = mode && i ? opChg(v, rows[i - 1][k], mode) : null;
+      if (c) s += '<text class="asp-ov-c ' + (c.up ? "asp-ov-cu" : "asp-ov-cd") + '" x="' + (x + bw / 2) + '" y="' + (ly - 11) + '" text-anchor="middle">' + c.t + "</text>";
       s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 15) + '" text-anchor="middle">' + esc(mShort(r.Month)) + "</text>";
       if (!i || r.Month.slice(5) === "01") s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 30) + '" text-anchor="middle">' + r.Month.slice(0, 4) + "</text>";
     });
@@ -1361,11 +1374,11 @@
       + (P.length ? '<span><i class="asp-ov-kp"></i>Plan, ' + esc(mLong(P[0].Month)) + " – " + esc(mLong(P[P.length - 1].Month)) + "</span>" : "")
       + '<span><i class="asp-ov-kn"></i>Jobs your crews need</span></div>';
     const body = OV_ROWS.filter(o => !sel || o.k !== "Sales").map(o => '<section class="asp-ov-row"><div class="asp-ov-h"><b>' + esc(o.t) + "</b><span>" + esc(ovSummary(o, rows)) + "</span></div>"
-      + ovBars(rows, o.k, o.money, o.need, o.t) + "</section>").join("");
+      + ovBars(rows, o.k, o.money, o.need, o.t, o.stock ? "abs" : "pct") + "</section>").join("");
     const who = sel ? listAnd(opBases().filter(b => sel.includes(b.key)).map(b => b.name)) : "";
     return '<div class="asp-ov"><h2 class="asp-h2">2026 and the plan, month by month' + (sel ? ": " + esc(who) : "") + "</h2>" + keys + body
-      + (!sel ? ovPlatforms() : '<p class="asp-lead asp-pl-note">The salespeople serve every base: pick All bases to see them. A base\'s money and profit are the '
-        + "company's, shared out by its jobs; its 2026 numbers split each area's by where its jobs were.</p>") + "</div>";
+      + (sel ? '<p class="asp-lead asp-pl-note">The salespeople serve every base: pick All bases to see them. A base\'s money and profit are the '
+        + "company's, shared out by its jobs; its 2026 numbers split each area's by where its jobs were.</p>" : "") + "</div>";
   }
   /* ---------------------------------------------------------------- the bases (3 Dec 2026)
      His words: "i need this plan for each base separatly, including when to hire in which base not in combined states.
@@ -1573,16 +1586,28 @@
     const cr = (m, p) => opCrews(m, p).v || 0, prevC = (i, p) => (i ? cr(ms[i - 1], p) : OP_ROSTER_NOW[p]);
     const adds = i => OP_POOLS.map(p => [p, cr(ms[i], p) - prevC(i, p)]).filter(x => x[1] > 0.01);
     const addN = i => (i < ms.length ? adds(i).reduce((t, x) => t + x[1], 0) : 0);
-    const ops = sec("Operations and HR", "HR recruits a month before each start; about " + n1(OP_HELPERS) + " helpers a crew", tbl(
-      row("Crews working", m => n1(opCrewsAll(m).v))
-      + row("New crews start", (m, i) => { const a = adds(i); return a.length ? '<span class="asp-dp-wr">' + a.map(([p, d]) => OP_SHORT[p] + " +" + n1(d)).join(" ") + "</span>" : "—"; })
-      + row("HR recruits foremen", (m, i) => dash(addN(i + 1) ? n1(addN(i + 1)) : ""))
-      + row("Helpers to hire", (m, i) => dash(addN(i) ? int0(addN(i) * OP_HELPERS) : ""))
+    // ZP-29 (3 Dec 2026), his words: "we still have to find jos for those crews that kolbaia brings - but as for hr plan - she
+    // should not hire those 3": HR's rows count the Main branch only, Kolbaia's are his own (their jobs stay in the plan)
+    const bsAll = opBases();
+    const brTot = (br, i) => bsAll.filter(b => b.branch === br).reduce((t, b) => t + (i < 0 ? num(opBaseRow(ms[0], b.key)["Crews Now"]) || 0 : opCrewsBase(ms[i], b.key).v || 0), 0);
+    const brAdd = (br, i) => (i < ms.length ? Math.max(0, brTot(br, i) - brTot(br, i - 1)) : 0);
+    const baseAdds = i => bsAll.map(b => [b, (opCrewsBase(ms[i], b.key).v || 0) - (i ? opCrewsBase(ms[i - 1], b.key).v || 0 : num(opBaseRow(ms[0], b.key)["Crews Now"]) || 0)]).filter(x => x[1] > 0.01);
+    const hrRows = bsAll.length
+      ? row("New crews start", (m, i) => { const a = baseAdds(i); return a.length ? '<span class="asp-dp-wr">' + a.map(([b, d]) => esc(b.name) + " +" + n1(d) + (b.branch === "Kolbaia" ? " (Kolbaia)" : "")).join(" · ") + "</span>" : "—"; })
+        + row("HR recruits foremen, Main", (m, i) => dash(brAdd("Main", i + 1) ? n1(brAdd("Main", i + 1)) : ""))
+        + row("Helpers to hire, Main", (m, i) => dash(brAdd("Main", i) ? int0(brAdd("Main", i) * OP_HELPERS) : ""))
+        + row("Kolbaia hires his own", (m, i) => dash(brAdd("Kolbaia", i) ? "+" + n1(brAdd("Kolbaia", i)) : ""))
+      : row("New crews start", (m, i) => { const a = adds(i); return a.length ? '<span class="asp-dp-wr">' + a.map(([p, d]) => OP_SHORT[p] + " +" + n1(d)).join(" ") + "</span>" : "—"; })
+        + row("HR recruits foremen", (m, i) => dash(addN(i + 1) ? n1(addN(i + 1)) : ""))
+        + row("Helpers to hire", (m, i) => dash(addN(i) ? int0(addN(i) * OP_HELPERS) : ""));
+    const ops = sec("Operations and HR", "HR recruits the Main branch's crews a month before each start (Kolbaia hires his own; the plan still finds their jobs); about " + n1(OP_HELPERS) + " helpers a crew", tbl(
+      row("Crews working", (m, i) => n1(opCrewsAll(m).v) + (i ? opChgHtml(opCrewsAll(m).v, opCrewsAll(ms[i - 1]).v, "abs") : ""))
+      + hrRows
       + row("Jobs a crew (plan)", m => { const c = opCrewsAll(m).v; return c ? n1(got(m) / c) : "—"; })));
     // sales
     const dk = i => (i >= 0 && i < ms.length ? opDesk(ms[i]).v || 0 : 0), dAdd = i => (i ? Math.max(0, dk(i) - dk(i - 1)) : 0);
     const sales = sec("Sales", "70% of leads to experienced salespeople, Angi and overflow to the new ones; book at least 17.2% (the Season 2027 plan)", tbl(
-      row("Salespeople", (m, i) => int0(dk(i)))
+      row("Salespeople", (m, i) => int0(dk(i)) + (i ? opChgHtml(dk(i), dk(i - 1), "abs") : ""))
       + row("New salespeople start", (m, i) => dash(dAdd(i) ? "+" + int0(dAdd(i)) : ""))
       + row("HR recruits salespeople", (m, i) => dash(i + 1 < ms.length && dAdd(i + 1) ? int0(dAdd(i + 1)) : ""))
       + row("Leads each a month", (m, i) => { const L = num(opRow(m, "All")["Leads All"]); return L != null && dk(i) ? int0(L / dk(i)) : "—"; })));
@@ -1957,8 +1982,8 @@
     const d = S.data, has = d.ch.length > 0, op = S.op.rows.length > 0;
     const fold = (k, title, html, open) => '<details class="asp-more asp-op-fold" data-fold="' + k + '"' + (S.folds[k] || open ? " open" : "") + "><summary>" + title + "</summary>" + html + "</details>";
     /* everything the Ad Spend Plan showed, unchanged, under one fold */
-    const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces this older section where they differ: Google holds its money (the YouTube '
-      + "money back on search), not a 30% test; Google Local is the push, by area; while an area's crews are short the plan pays up to the move's price "
+    const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces this older section where they differ: Google search doubles (the YouTube '
+      + "money back on search, then twice it), not a 30% test; Google Local is the push, by area; while an area's crews are short the plan pays up to the move's price "
       + "for a job; postcards are drops to big houses (this section's own figures leave postcards apart).</p>"
       + plainHtml(d) + keyNumbersHtml() + projectsHtml()
       + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
@@ -2206,6 +2231,10 @@
       ".asp-bp-h{font-size:13px;font-weight:700;color:var(--ink)}",
       ".asp-bp-or{font-size:12px;color:var(--muted);align-self:center;margin:0 4px}",
       ".asp-hire{color:var(--pos);font-size:12px;font-weight:700;margin-left:3px}",
+      ".asp-chg{font-size:12px;font-weight:700;margin-left:3px}",
+      ".asp-chg-up,.asp-ov-cu{color:var(--pos);fill:var(--pos)}",
+      ".asp-chg-dn,.asp-ov-cd{color:var(--neg);fill:var(--neg)}",
+      ".asp-ov-c{font-size:12px;font-weight:700}",
       ".asp-map{height:440px;border-radius:12px;overflow:hidden;margin:6px 0;border:1px solid var(--line-2)}",
       ".asp-map-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}",
       ".asp-dp.asp-mx-t{table-layout:auto}",
