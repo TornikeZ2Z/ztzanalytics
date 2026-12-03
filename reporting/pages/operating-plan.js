@@ -74,7 +74,8 @@
   DS.op_base = { table: "mart_opplan_base", cols: ["Month", "Base", "Name", "Branch", "Pool", "Kind", "Crews", "Crews Default", "Crews Typed", "Hires",
     "Season Crews", "Jobs Need", "Jobs", "Leads", "Ads", "Profit", "Share", "Demand Share", "Push", "Served By", "Crews Now", "Lat", "Lon"] };
   DS.op_zip = { table: "mart_opplan_zip", cols: ["Zip", "State", "City", "County", "Base", "Tier", "Leads 12m", "Lat", "Lon"] };
-  DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est"] };
+  DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est",
+    "Reviews", "Paid Reviews", "Complaints", "Refunds"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
   const DEC = {
@@ -1259,6 +1260,8 @@
     { t: "Leads", k: "Leads" },
     { t: "Jobs", k: "Jobs", need: true },
     { t: "Profit", k: "Profit", money: true, co: true },
+    { t: "Customer reviews", k: "Reviews", q: true },          // 3 Dec 2026: reviews and complaints, every base together
+    { t: "Complaints", k: "Complaints", q: true },
   ];
   const OV_PLAT = ["Google", "Google Local", "Yelp", "Angi", "Post Card", "Meta", "Reddit"];
   const OV_COL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#888780"];
@@ -1373,7 +1376,7 @@
     const keys = '<div class="asp-ov-keys">' + (A.length ? '<span><i class="asp-ov-ka"></i>Actual, ' + esc(ovSpan(A.map(r => r.Month))) + "</span>" : "")
       + (P.length ? '<span><i class="asp-ov-kp"></i>Plan, ' + esc(mLong(P[0].Month)) + " – " + esc(mLong(P[P.length - 1].Month)) + "</span>" : "")
       + '<span><i class="asp-ov-kn"></i>Jobs your crews need</span></div>';
-    const body = OV_ROWS.filter(o => !sel || o.k !== "Sales").map(o => '<section class="asp-ov-row"><div class="asp-ov-h"><b>' + esc(o.t) + "</b><span>" + esc(ovSummary(o, rows)) + "</span></div>"
+    const body = OV_ROWS.filter(o => !sel || (o.k !== "Sales" && !o.q)).map(o => '<section class="asp-ov-row"><div class="asp-ov-h"><b>' + esc(o.t) + "</b><span>" + esc(ovSummary(o, rows)) + "</span></div>"
       + ovBars(rows, o.k, o.money, o.need, o.t, o.stock ? "abs" : "pct") + "</section>").join("");
     const who = sel ? listAnd(opBases().filter(b => sel.includes(b.key)).map(b => b.name)) : "";
     return '<div class="asp-ov"><h2 class="asp-h2">2026 and the plan, month by month' + (sel ? ": " + esc(who) : "") + "</h2>" + keys + body
@@ -1615,15 +1618,29 @@
     const mkt = sec("Marketing", "every source by month, by its type: pay per lead and budget sources rise with the money as far as the crews need "
       + "and the salespeople can work; the weak ones run Oct–Apr, off May–Sep; return = billed ÷ ad money, red under 2× for a source and under "
       + "80% of last year's for all", srcMonthsHtml());
+    // reviews and complaints (3 Dec 2026, his words: "for sure we need to account for reviews, complains & Claims ... organic
+    // that we should get from jobs ... + paid that we kinda pay to other people ... complains ... % from the jobs ... and
+    // what is approximate return we will make")
+    const ovA = m => S.op.over.find(r => r.Month === m && r.Pool === "All" && !r.Platform) || {};
+    const per = (m, k) => { const r = ovA(m), j = num(r.Jobs); return j ? num(r[k]) / j : null; };
+    const pctOf = (m, k) => { const v = per(m, k); return v == null ? "" : ' <span class="asp-faint">' + Math.round(v * 100) + "%</span>"; };
+    const qual = S.op.over.some(r => r.Reviews != null || r.Complaints != null) ? sec("Reviews and complaints",
+      "customer reviews and complaints at the last 12 months' rates per job (half the same month last year, half the year); paid reviews at last year's money; projects come later", tbl(
+        row("Customer reviews", m => int0(num(ovA(m).Reviews)) + pctOf(m, "Reviews"))
+        + row("Paid reviews (money)", m => kk(num(ovA(m)["Paid Reviews"])))
+        + row("Complaints", m => int0(num(ovA(m).Complaints)) + pctOf(m, "Complaints"))
+        + row("Money back on complaints", m => kk(num(ovA(m).Refunds))))) : "";
     // price and finance
     const price = sec("Price", "planned, not live", tbl(row("Step", m => (OP_PRICE[m] ? '<span class="asp-dp-txt">' + esc(OP_PRICE[m]) + "</span>" : m === "2027-06" ? '<span class="asp-dp-txt">Prices up where crews are full</span>' : ""))));
     const fin = sec("Finance", "the plan's profit: jobs × the month's bill at 69%, less $500 a job, ads and $69k overhead", tbl(
       row("Revenue", m => bigK((got(m) || 0) * (num(opRow(m, "All").Bill) || 0)))
       + row("Marketing", m => kk(num(opRow(m, "All").Ads)))
-      + row("Profit", m => kk(num(opRow(m, "All")["Profit Levers"])))));
+      + row("Profit", m => kk(num(opRow(m, "All")["Profit Levers"])))
+      + (qual ? row("Money back on complaints", m => kk(num(ovA(m).Refunds))) + row("Paid reviews", m => kk(num(ovA(m)["Paid Reviews"])))
+        + row("Profit after both", m => { const p = num(opRow(m, "All")["Profit Levers"]); return p == null ? "—" : kk(p - (num(ovA(m).Refunds) || 0) - (num(ovA(m)["Paid Reviews"]) || 0)); }) : "")));
     return '<div class="asp-dp-all"><h2 class="asp-h2">What each department does, month by month</h2>'
       + (opSel() ? '<p class="asp-lead asp-pl-note">This part is every base together; the overview, the hiring table and the map above follow the bases you picked.</p>' : "")
-      + target + ops + sales + mkt + price + fin + "</div>";
+      + target + ops + sales + mkt + qual + price + fin + "</div>";
   }
   /* every source by month (3 Dec 2026, his "this things should be kinda combined" and "i need montlhy view of the top
      matrix"): one table, a source a row and a month a column, switched between money, leads, bookings, booking rate and
