@@ -65,7 +65,7 @@
   /* the Operating Plan's marts (src/op_plan.py). The typed crews and floor are NOT a dataset: they come live from /api/_opplan */
   DS.op_month = { table: "mart_opplan_month", cols: ["Month", "Pool", "Crews", "Floor", "Crews Default", "Floor Default", "Pace Rough", "Jobs Need", "Jobs Levers", "Jobs Levers Low", "Jobs Actual",
     "Jobs No Push", "Search Plan", "Search Bookings", "Booked Now", "Booked LY", "Final LY", "Pace", "Book Need", "No Budget", "Angi", "Paid Need", "Desk Rate", "Leads Need", "Leads Have", "Ads", "Ads Now",
-    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY", "Leads Target", "Need Season", "Return Plan", "Return LY",
+    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY", "Leads Target", "Need Season", "Return Plan", "Return LY", "Return No Google", "Ads No Google", "Jobs Unproven",
     "Bill", "Contribution", "Profit Target", "Profit Levers", "Crews Typed", "Floor Typed", "Update Date"] };
   DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
     "Bookings Plan", "Mult", "Why", "Cap", "Leads Plan", "Billed Plan"] };
@@ -1432,6 +1432,13 @@
       if (o.need) { const cr = tot(Se, "Crews"); v += " of " + int0(tot(Se, "Jobs Need")) + (cr ? ", ~" + n1(tot(Se, k) / cr) + " a crew" : ""); }
       out.push(v);
     }
+    // 3 Dec 2026 (Fable's review): how many of the plan's jobs rest on money no source has spent before
+    if (o.need && P.length && !opSel()) {
+      const un = rs => rs.reduce((t, r) => t + (num(opRow(r.Month, "All")["Jobs Unproven"]) || 0), 0);
+      const a = un(W), b = un(Se);
+      if (a + b >= 1) out.push("of these, about " + int0(a) + (Se.length ? " (Dec–Apr) and " + int0(b) + " (May–Sep)" : "")
+        + " rest on money past twice a source's best month: unproven until marketing sees it work");
+    }
     return out.join(" · ");
   }
   function ovPlatforms() {
@@ -1810,7 +1817,12 @@
     const wavg = (set, c) => { const w = set.reduce((t, m) => t + (mo(m, "Ads") || 0), 0), xs = set.filter(m => mo(m, c) != null);
       return xs.length && w ? xs.reduce((t, m) => t + mo(m, c) * (mo(m, "Ads") || 0), 0) / xs.reduce((t, m) => t + (mo(m, "Ads") || 0), 0) : null; };
     const lt = set => { const xs = set.filter(m => mo(m, "Leads Target") != null); return xs.length ? int0(xs.reduce((t, m) => t + mo(m, "Leads Target"), 0) / xs.length) : ""; };
+    // without Google (3 Dec 2026, Fable's review): its money is search ads, its bookings mostly organic
+    const ngRet = set => { const w = set.reduce((t, m) => t + (mo(m, "Ads No Google") || 0), 0);
+      const v = set.reduce((t, m) => t + (mo(m, "Return No Google") || 0) * (mo(m, "Ads No Google") || 0), 0);
+      return w && set.some(m => mo(m, "Return No Google") != null) ? n1(v / w) + "×" : "—"; };
     const more = view === "ret" ? extra("Return, last year", set => { const y = wavg(set, "Return LY"); return y == null ? "—" : n1(y) + "×"; })
+      + extra("Return without Google <small>(its bookings are mostly organic)</small>", ngRet)
       : view === "leads" ? extra("Leads, the Season 2027 plan", lt) : "";
     const per = view === "money" || view === "leads" || view === "book" ? "<small>a month</small>" : "";
     const head = "<tr><th>Source</th>" + ms.map(m => '<th class="num' + sc(m) + '">' + esc(mShort(m)) + "</th>").join("")
@@ -2152,7 +2164,8 @@
     /* everything the Ad Spend Plan showed, unchanged, under one fold */
     const mkt = has ? '<p class="asp-lead asp-pl-note">The plan above replaces this older section where they differ: Google search doubles (the YouTube '
       + "money back on search, then twice it), not a 30% test; Google Local is the push, by area; while an area's crews are short the plan pays up to the move's price "
-      + "for a job; postcards are drops to big houses (this section's own figures leave postcards apart).</p>"
+      + "for a job; postcards are drops to big houses (this section's own figures leave postcards apart). Its crew pools and curves test one "
+      + "step of ±30% on a 3-day crew floor; GigAI's plan above uses 17–26 jobs a crew and lets a source grow until the crews are fed.</p>"
       + plainHtml(d) + keyNumbersHtml() + projectsHtml()
       + '<details class="asp-more asp-more-big" data-fold="more"' + (S.moreOpen ? " open" : "") + "><summary>How we worked it out (for analysts): every channel and state, "
       + "what one more booking costs, the calculator, the crew pools, the Season 2027 check</summary>"
@@ -2165,7 +2178,7 @@
           + fold("stand", "This month by area: where the bookings stand", standHtml())
           + fold("pool", "Every month and area in numbers", opPoolHtml()) + fold("ads", "Ad money per platform and state", opAdsHtml())
         : '<div class="asp-warn2">The operating plan\'s numbers arrive with the next hourly update. The marketing detail below is ready.</div>')
-      + fold("mkt", "Marketing detail: the Ad Spend Plan", mkt, !op)
+      + fold("mkt", "Marketing detail: the older one-step check (Ad Spend Plan)", mkt, !op)
       + '<p class="asp-foot">Built ' + esc(String((S.op.rows[0] || d.ch[0] || {})["Update Date"] || "").slice(0, 16).replace("T", " ")) + " UTC with the hourly data run · a reporting page and a recommendation for marketing; "
       + "nothing here changes an ad account, a price or the software.</p></div>";
     const bind = (sel, scroll) => host.querySelectorAll(sel).forEach(tr => {
