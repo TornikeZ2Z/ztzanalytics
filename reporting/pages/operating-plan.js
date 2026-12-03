@@ -1392,7 +1392,10 @@
     return '<div class="asp-est"><div class="asp-est-top"><div class="asp-est-t">Qualified leads by estimate</div>'
       + '<div class="asp-ov-keys"><span><i class="asp-ov-ka"></i>Actual, 2026</span><span><i class="asp-ov-kp"></i>Plan, from ' + esc(f > 0 ? mLong(ms[f]) : "") + "</span></div></div>"
       + '<p class="asp-est-h">Each estimate group\'s qualified leads, how many of them book, and the jobs they become. The jobs add up to all jobs: '
-      + int0(tj.a) + " in 2026 so far, " + int0(tj.p) + " in the plan. Each row's charts share one scale, so the groups compare by height; hover a bar for its month.</p>"
+      + int0(tj.a) + " in 2026 so far, " + int0(tj.p) + " in the plan. Each row's charts share one scale, so the groups compare by height; hover a bar for its month. "
+      + "Read 2026 with care: since the autumn, salespeople close cold leads as Dead or Archive instead of letting them expire, so fewer "
+      + "leads count as qualified than a year before and the booking rate on qualified reads higher; bookings per incoming lead is the "
+      + "steadier comparison.</p>"
       + '<div class="asp-scroll"><div class="asp-est-g">' + head + body + "</div></div></div>";
   }
   function ovSummary(o, rows) {
