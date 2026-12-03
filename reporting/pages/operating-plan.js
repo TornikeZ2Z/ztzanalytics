@@ -1187,7 +1187,7 @@
     const flTxt = floorSpan(ms);
     const each = ms.map(m => { const L = num(opRow(m, "All")["Leads All"]), dv = opDesk(m).v; return L != null && dv ? L / dv : null; }).filter(v => v != null);
     const most = each.length ? Math.max(...each) : null;
-    const push = "Pushing marketing to feed the crews (Google search by need up to $60k a month in the winter and $100k in the season, Google Local stepped up while its price holds, Reddit up), the plan brings about <b>" + int0(got) + "</b>"
+    const push = "Pushing marketing to feed the crews (Google search up to $60k a month in the winter and $90k in the season where the crews are short, Google Local raised only while a lead costs under $78, Reddit up), the plan brings about <b>" + int0(got) + "</b>"
       + (ly ? (got >= ly ? ", more than last year's " : ", against last year's ") + int0(ly) : "");
     const s1 = "From " + esc(mLong(ms[0]).split(" ")[0]) + " to " + esc(mLong(ms[ms.length - 1])) + " your crews need <b>" + int0(need) + " jobs</b>. "
       + push + ": about <b>" + n1(per) + " jobs a crew</b> against the " + flTxt + " you plan.";
@@ -2177,7 +2177,7 @@
       + "At that booking rate ads can fill at most about <b>" + pct(fillMax) + "</b> of the crews; a better booking rate opens the next columns.</p>"
       + '<div class="asp-dp-wrap"><table class="asp-dp asp-mx-t"><thead>' + head1 + "</thead><tbody>" + body1 + "</tbody></table></div>"
       + '<p class="asp-mx-n">Green: less money than the plan\'s ' + kk(meta.ads) + "; red: more; grey —: out of reach, no amount of ad money gets there or the salespeople couldn't work the leads. Each source's "
-      + "bookings follow its own past response, up to the most its money has shown it can take; Google search, Angi, postcards and the free sources "
+      + "bookings follow its own past response, up to the plan's ceiling for it; Google search, Angi, postcards and the free sources "
       + "stay as planned (" + kk(meta.fixed_ads) + "); no source drops below 70% of its money. Every area together: one area can still be short "
       + "where another has room. Giga's version bought every lead at one price.</p>"
       + '<p class="asp-mx-n">Past the most a source has ever spent, this table still buys its leads at today\'s price, while the plan above '
@@ -2587,6 +2587,7 @@
       + "</tbody></table></div>"
       + '<p class="asp-lead">With the plan the crews are short about <b>' + int0(short(planK)) + "</b> jobs over the ten months; with every sales target met, about <b>"
       + int0(short(last)) + "</b>. The rest has to come from price (cheaper winter moves where the crews are short), new lead sources, or fewer crews. "
+      + "Google Local is raised only while a lead costs under $78 (it ran $90 in November), so its line stays flat until its price falls. "
       + "Past the money a platform has shown it can take, each step buys fewer jobs per dollar: these are bets, and the hourly update shows "
       + "whether they come in. December barely moves: the month is under way.</p></section>";
   }
