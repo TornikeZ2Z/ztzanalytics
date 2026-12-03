@@ -1487,8 +1487,11 @@
     return Object.values(by).sort((a, b) => (a.Month < b.Month ? -1 : 1));
   }
   function opCrewsBase(m, b) {
-    const t = opTyped("crews", m, b), r = opBaseRow(m, b), v = t != null ? t : opDef(r, "Crews");
-    return { v, def: opDef(r, "Crews"), typed: t != null, wait: opReady() && num(r.Crews) != null && v !== num(r.Crews) };
+    // 3 Dec 2026: a typed number holds from its month on, so an untyped month shows the plan's own crews (the last typed
+    // number plus the new crews since), not the default's
+    const t = opTyped("crews", m, b), r = opBaseRow(m, b), plan = num(r.Crews);
+    const def = num(r["Crews Typed"]) || plan == null ? opDef(r, "Crews") : plan, v = t != null ? t : def;
+    return { v, def, typed: t != null, wait: opReady() && plan != null && v !== plan };
   }
   /* crews and hiring by base: today, each month with the new crews it brings, and the Season 2027 plan */
   function hireHtml() {
@@ -1891,8 +1894,10 @@
     })).join("") + '<button type="button" class="asp-btn asp-op-save">Save</button><button type="button" class="asp-btn asp-op-cancel">Cancel</button>'
       + '<span class="asp-faint">Leave a box empty for the default.</span></div>' : "";
     return '<h2 class="asp-h2">Your numbers</h2>'
-      + '<p class="asp-lead">The plan runs from these. Type over any month; the plan follows within the hour. Bold is typed, the rest is the default: '
-      + "your crew ramp, 20–26 jobs a crew, and 9 salespeople now rising to 18 by April." + (can ? " Click a month's crews to set them by base. Every change is logged." : " Typing opens once the page's inputs are set up." + (S.inputsErr ? " (" + esc(S.inputsErr) + ")" : "")) + "</p>"
+      + '<p class="asp-lead">The plan runs from these. Type over any month; the plan is rebuilt with it in about a minute. Bold is typed, the rest is the default: '
+      + "your crew ramp, 20–26 jobs a crew, and 9 salespeople now rising to 18 by April. A base's crews hold from the month you type them, with the new crews on top."
+      + (can ? " Click a month's crews to set them by base. Every change is logged." : " Typing opens once the page's inputs are set up." + (S.inputsErr ? " (" + esc(S.inputsErr) + ")" : "")) + "</p>"
+      + (S.rebuild ? '<div class="asp-op-rb">' + esc(S.rebuild.say) + "</div>" : "")
       + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-op-t"><thead><tr><th></th>'
       + OP_MONTHS.map(m => '<th class="num">' + esc(mShort(m)) + "</th>").join("") + "</tr></thead><tbody>"
       + crews + row("Jobs a crew", m => box("data-opf", opFloor(m), m, "Jobs a crew", "decimal")) + row("Salespeople", m => box("data-opd", opDesk(m), m, "Salespeople", "numeric"))
@@ -1987,9 +1992,11 @@
     const keep = () => { const y = window.scrollY; paint(host); window.scrollTo(0, y); };
     const parse = s => { const t = String(s == null ? "" : s).replace(/[,\s]/g, ""); if (!t) return null; const f = Number(t); return isFinite(f) ? f : NaN; };
     const save = async bodies => {
-      try { for (const b of bodies) await opApi(b); }
+      let ok = false;
+      try { for (const b of bodies) await opApi(b); ok = bodies.length > 0; }
       catch (e) { alert("That wasn't saved: " + e.message); }
       await loadInputs();                 // read back what the table holds now, saved or not
+      if (ok) opRebuildSoon(host);
       keep();
     };
     host.querySelectorAll(".asp-op-cb").forEach(b => b.onclick = () => {
@@ -2027,6 +2034,52 @@
       S.opEdit = null;
       save(bodies);
     };
+  }
+
+  /* 3 Dec 2026, his "crew size did not update": a typed number used to wait for the hourly run. Now, 3 seconds after the
+     last change, the page asks the bridge to rebuild the plan (the loader's op-plan route, about a minute), then watches
+     the data stamp and reloads the plan when it moves. While a data run holds the pipeline it asks again every minute. */
+  async function opStamp() {
+    try { const s = await ZTZ.api("/api/_stats?t=" + Date.now()); return (s && s.marker) || null; } catch (e) { return null; }
+  }
+  function opRebuildSay(host, say) {
+    S.rebuild = say ? { say } : null;
+    const el = host.querySelector(".asp-op-rb");
+    if (el && say) { el.textContent = say; return; }
+    const y = window.scrollY; paint(host); window.scrollTo(0, y);
+  }
+  function opRebuildSoon(host) {
+    clearTimeout(S.rbTimer); clearTimeout(S.rbPoll);
+    opRebuildSay(host, "Saved. The plan is rebuilt with it in a moment…");
+    S.rbTimer = setTimeout(() => opRebuild(host, 0), 3000);
+  }
+  async function opRebuild(host, tries) {
+    const was = await opStamp();
+    let r = "failed";
+    try { r = (await opApi({ rebuild: true })).rebuild || "failed"; } catch (e) { r = "failed"; }
+    if (r === "busy") {
+      if (tries >= 45) { opRebuildSay(host, "Saved. A data update was running the whole time: the plan takes your numbers at the next hourly update."); return; }
+      opRebuildSay(host, "Saved. A data update is running now; the plan is rebuilt with your numbers as soon as it ends.");
+      S.rbPoll = setTimeout(() => opRebuild(host, tries + 1), 60000);
+      return;
+    }
+    if (r !== "started") { opRebuildSay(host, "Saved. The plan couldn't be rebuilt now, so it takes your numbers at the next hourly update."); return; }
+    opRebuildSay(host, "Saved. Rebuilding the plan with your numbers (about a minute)…");
+    const t0 = Date.now();
+    const watch = async () => {
+      const now = await opStamp();
+      if (now && now !== was) {
+        S.rebuild = null;
+        RS.refresh(true);                 // a fresh data stamp: the cached one is up to 5 minutes old
+        const y = window.scrollY;
+        await PAGE.render(host);
+        window.scrollTo(0, y);
+        return;
+      }
+      if (Date.now() - t0 > 4 * 60000) { opRebuildSay(host, "Saved. The rebuild is taking longer than usual; reload the page in a few minutes."); return; }
+      S.rbPoll = setTimeout(watch, 10000);
+    };
+    S.rbPoll = setTimeout(watch, 20000);
   }
 
   function foldBind(host) {
@@ -2085,7 +2138,7 @@
     }
   }
 
-  registerPage({
+  const PAGE = {
     id: "operating-plan",
     group: "company",
     title: "Operating Plan",
@@ -2114,7 +2167,8 @@
       }
       paint(host);
     },
-  });
+  };
+  registerPage(PAGE);
 
   function injectStyle() {
     if (document.getElementById("asp-style")) return;
@@ -2277,6 +2331,7 @@
       ".asp-op-in:disabled{background:var(--panel-2)}",
       ".asp-op-typed{font-weight:800}",
       ".asp-op-wait{color:var(--warn);margin-left:3px;cursor:help}",
+      ".asp-op-rb{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line-2);font-size:13.5px;color:var(--ink);max-width:120ch}",
       ".asp-op-ed{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border-top:1px solid var(--line-2);background:var(--panel-2);font-size:14px;color:var(--ink)}",
       ".asp-op-ed label{display:flex;align-items:center;gap:6px;color:var(--muted)}",
       ".asp-op-note{margin-top:8px}",

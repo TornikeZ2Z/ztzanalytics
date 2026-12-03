@@ -267,7 +267,7 @@ window.RS = (function () {
     if (!db) return;
     try { db.transaction("ds", "readwrite").objectStore("ds").put(v, k); } catch (e) {}
   });
-  let _markerP = null;
+  let _markerP = null, _markerBust = 0;
   function _dataMarker() {
     // one /api/_stats per page-load (server answers from its epoch-keyed cache in ~0.2s,
     // browser caches it 5 min) — shared by the footer and every dataset validation
@@ -277,7 +277,7 @@ window.RS = (function () {
     // stayed on "Reading the plan..." twice today with every table answering in half a second.
     // Same rule as _idb(): the marker is an optimization, so after 6s load from the network.
     _markerP = Promise.race([
-      ZTZ.api("/api/_stats").then(s => (s && s.marker) || null).catch(() => null),
+      ZTZ.api("/api/_stats" + (_markerBust ? "?t=" + _markerBust : "")).then(s => (s && s.marker) || null).catch(() => null),
       new Promise(res => setTimeout(() => res(null), 6000)),
     ]);
     return _markerP;
@@ -911,10 +911,13 @@ window.RS = (function () {
   // only serves rows matching the CURRENT marker — a genuinely newer pipeline build misses it
   // and re-fetches; an unchanged one correctly reuses the identical rows). The global footer
   // "Refresh" calls this, then re-renders the page (his ask 2026-07-22).
-  function refresh() {
+  function refresh(fresh) {
     for (const k in _cache) delete _cache[k];
     for (const k in _loading) delete _loading[k];
     _markerP = null;
+    // fresh (3 Dec 2026): the browser keeps /api/_stats 5 minutes, so a page that just had its tables rebuilt (the
+    // Operating Plan after typed crews) asks past that cache for the new stamp
+    if (fresh) _markerBust = Date.now();
   }
 
   /* ---------------- reporting timezone (task 5, phase D) ----------------------
