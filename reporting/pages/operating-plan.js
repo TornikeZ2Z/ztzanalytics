@@ -1187,7 +1187,7 @@
     const flTxt = floorSpan(ms);
     const each = ms.map(m => { const L = num(opRow(m, "All")["Leads All"]), dv = opDesk(m).v; return L != null && dv ? L / dv : null; }).filter(v => v != null);
     const most = each.length ? Math.max(...each) : null;
-    const push = "Pushing marketing to feed the crews (Google search up to $60k a month in the winter and $90k in the season where the crews are short, Google Local raised only while a lead costs under $78, Reddit up), the plan brings about <b>" + int0(got) + "</b>"
+    const push = "Pushing marketing to feed the crews (Google search up to $60k a month in the winter and $90k in the season where the crews are short, Google Local pushed until one more job costs the move's price, Reddit up), the plan brings about <b>" + int0(got) + "</b>"
       + (ly ? (got >= ly ? ", more than last year's " : ", against last year's ") + int0(ly) : "");
     const s1 = "From " + esc(mLong(ms[0]).split(" ")[0]) + " to " + esc(mLong(ms[ms.length - 1])) + " your crews need <b>" + int0(need) + " jobs</b>. "
       + push + ": about <b>" + n1(per) + " jobs a crew</b> against the " + flTxt + " you plan.";
@@ -1882,7 +1882,7 @@
       case "Google Local":
         return (o.act === "raise" ? "Raise the budget " + mv + " (about " + wk(o.plan) + " a week) and switch on " + zipTxt + "."
             : "Keep about " + kk(o.plan) + " a month" + (o.stops.length ? "; stop it in " + listAnd(o.stops) + " (its leads there never booked)" : "") + "; leave the other zips as they are.")
-          + " Each week read the price a lead: over $78 no raise, over $104 cut 30%." + dropTxt;
+          + " A lead gets dearer as the budget grows (it ran $90 in November): keep raising while a booked job costs less than the move brings in (about $2,300); stop there." + dropTxt;
       case "Google":
         return "Google Ads " + kk(o.now) + " a month today" + (opRead("search_now") != null ? " (company-wide, search ads were only " + kk(opRead("search_now")) + " of it; the rest YouTube and Performance Max)" : "")
           + " → " + kk(o.plan) + " a month, all on search ads"
@@ -1904,6 +1904,27 @@
         return (OP_ACT[o.act] || OP_ACT.hold)[0] + ": " + mv + ", aimed at " + (OP_METRO.has(o.p)
           ? "the metro areas of " + (o.raised.length ? listAnd([...new Set(o.raised)].map(b => name[b] || b)) : "the bases picked") : zipTxt) + ".";
     }
+  }
+  /* NEW SOURCES TO TEST (4 Dec 2026, his "we need new sources too"): mirror of src/op_plan.py NEW_SOURCES. None has our
+     own history, so each is a test from January with a budget and an assumed cost per booking from the nearest source we
+     know; on the lever table they sit on the path to the need, not in the plan's totals. */
+  const OP_NEW = [
+    ["Microsoft Ads (Bing search)", 12000, 800, "Google search", "Import the Google search campaigns into Microsoft Ads, same mover keywords and push zips; read the cost per booking after 4 weeks."],
+    ["Moving lead marketplaces (3 tests)", 15000, 700, "Thumbtack and Move Buddha", "Open pay-per-lead accounts on three moving marketplaces ($5k a month each), zips of the short bases only; keep the two that book under $1,000."],
+    ["Paid referrals: realtors and property managers", 2500, 150, "Recommended", "Pay $150 for each booked job a realtor or property manager sends; start with the agents near Tinton Falls, Oakland and New Haven."],
+  ];
+  const OP_NEW_FROM = "2027-01";
+  function newSourcesHtml(m) {
+    const on = m >= OP_NEW_FROM;
+    const rows = OP_NEW.map(([n, amt, cpb, like, how]) => "<tr><td><b>" + esc(n) + '</b><div class="asp-pb-how">priced like ' + esc(like) + "</div></td>"
+      + '<td class="num">' + (on ? kk(amt) : "—") + '</td><td class="num">' + money(cpb) + '</td><td class="num">' + (on ? int0(amt / cpb) : "—") + "</td>"
+      + '<td class="asp-pb-do">' + esc(on ? how : "Starts in January: line it up in " + mLong(m) + ". " + how) + "</td></tr>").join("");
+    const tm = OP_NEW.reduce((t, x) => t + x[1], 0), tb = OP_NEW.reduce((t, x) => t + x[1] / x[2], 0);
+    return '<section class="asp-ov-row"><div class="asp-ov-h"><b>New sources to test · from January</b><span>sources we haven\'t run, each a test with a '
+      + "budget and a cost per booking assumed from the nearest source we know; the hourly update reads their real leads once they come in</span></div>"
+      + '<div class="asp-scroll"><table class="asp-t asp-pb"><thead><tr><th>Source</th><th class="num">A month</th><th class="num">Assumed $ a booking</th>'
+      + '<th class="num">Bookings a month</th><th>How to start it</th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td>All new sources</td><td class="num">'
+      + kk(tm) + '</td><td></td><td class="num">' + int0(tb) + "</td><td></td></tr></tfoot></table></div></section>";
   }
   function playbookHtml(m) {
     const rows = playRows(m);
@@ -2580,14 +2601,14 @@
     const short = k => tot(m => Math.max(0, (need(m) || 0) - (jobs(k, m) || 0)));
     const last = keys[keys.length - 1];
     return '<section class="asp-ov-row"><div class="asp-ov-h"><b>How we close the gap</b><span>the jobs each push adds, December to September, every base '
-      + "together; the first lines are the plan, the sales lines are targets for the salespeople on top</span></div>"
+      + "together; the plan first, then the path to the need: new sources to test and the salespeople's targets</span></div>"
       + '<div class="asp-scroll"><table class="asp-t asp-lv"><thead><tr><th>What we do</th>' + ms.map(m => '<th class="num">' + esc(mShort(m)) + "</th>").join("")
       + '<th class="num">Dec–Sep</th><th class="num">Ad money</th></tr></thead><tbody>' + keys.map(row).join("")
       + '<tr class="asp-lv-need"><td><b>What the crews need</b></td>' + ms.map(m => cell(need(m))).join("") + '<td class="num"><b>' + int0(tot(need)) + "</b></td><td></td></tr>"
       + "</tbody></table></div>"
-      + '<p class="asp-lead">With the plan the crews are short about <b>' + int0(short(planK)) + "</b> jobs over the ten months; with every sales target met, about <b>"
+      + '<p class="asp-lead">With the plan the crews are short about <b>' + int0(short(planK)) + "</b> jobs over the ten months; with the new sources and every sales target met, about <b>"
       + int0(short(last)) + "</b>. The rest has to come from price (cheaper winter moves where the crews are short), new lead sources, or fewer crews. "
-      + "Google Local is raised only while a lead costs under $78 (it ran $90 in November), so its line stays flat until its price falls. "
+      + "Google Local is pushed until one more job costs the move's price: its leads get dearer (they ran $90 in November), which the crews being short is worth. "
       + "Past the money a platform has shown it can take, each step buys fewer jobs per dollar: these are bets, and the hourly update shows "
       + "whether they come in. December barely moves: the month is under way.</p></section>";
   }
@@ -2604,7 +2625,7 @@
       { t: "Short", v: x.short > 0.5 ? int0(x.short) : "covered", bad: x.short > 0.5 }]); };
     if (tab === "dispatch") return todoHtml(tab, m, cur) + dispNums() + baseTableHtml(m) + hireHtml() + standHtml() + fold("target", "The target, month by month", parts.target);
     if (tab === "sales") return todoHtml(tab, m, cur) + parts.sales + '<section class="asp-ov-row">' + estHtml() + "</section>";
-    if (tab === "marketing") return todoHtml(tab, m, cur) + mktNumsHtml(m) + mapHtml(m) + playbookHtml(m)
+    if (tab === "marketing") return todoHtml(tab, m, cur) + mktNumsHtml(m) + mapHtml(m) + playbookHtml(m) + newSourcesHtml(m)
       + fold("src", "Every source, month by month", parts.mkt) + fold("platmoney", "Marketing money by platform, 2026 and the plan", ovPlatforms())
       + (has ? fold("goals2", "The monthly marketing review: goals and projects", keyNumbersHtml() + projectsHtml()) : "");
     if (tab === "hr") return todoHtml(tab, m, cur) + parts.ops + hireHtml() + hrSalesHtml();
