@@ -953,8 +953,9 @@
     + "so each month's bookings look ahead.</p>"
     + "<p><b>What the levers bring</b> adds up three things: bookings that come without ad money (repeat, referral and organic: last "
     + "year's same month at this year's level), Angi as it is, and paid leads at the sales desk's booking rate. Experienced salespeople "
-    + "get leads first, up to 300 each; newer salespeople book at 55–80% of their rate. Ad money goes up in a platform and state only "
-    + "while the next booking costs less than it is worth. The low case uses November's lower booking rate.</p>"
+    + "get leads first, up to 300 each (experienced means 12 months or more on the desk); newer salespeople book at a share of their rate "
+    + "that the page measures again on every update, from the last months' leads (see Sales under “This week”). Ad money goes up in a "
+    + "platform and state only while the next booking costs less than it is worth. The low case is the same plan if the booking rate is 10% lower.</p>"
     + "<p><b>Google search</b> (2 December 2026): from September Google moved our money from search ads to YouTube (November: "
     + "$13.2k on YouTube, $1.1k on search), and YouTube brings almost no leads. Our ads show for only 16–28% of the mover searches in "
     + "NJ, PA, DE and CT. When search had money, each $1k brought 14–20 leads and 2–4 bookings. So the plan moves the YouTube money back "
@@ -982,8 +983,9 @@
     + "Today's bookings count the software's booked jobs where it has more than Moveboard. "
     + "The pace is in jobs (bookings × the jobs a booking brings). With fewer than 15 bookings at this point last year it is only rough, and the page says so.</p>"
     + "<p><b>Salespeople</b> are your number, typed like the crews: 9 now, rising to 18 by April unless you type otherwise. New salespeople "
-    + "start in the month the number rises and book at 55–80% of an experienced salesperson's rate for their first year. Booking rates are "
-    + "read two months back, because last month's leads haven't had time to book.</p>"
+    + "start in the month the number rises and, for their first year, book at a share of an experienced salesperson's rate, measured "
+    + "from the desk's own months for the first 3 months, 3–6 and 6–12. Booking rates are read two months back, because last month's "
+    + "leads haven't had time to book.</p>"
     + "<p><b>Profit</b> = jobs × the month's usual bill × 69%, less $500 a job (and $60 more in December–March), less ad money and "
     + "$69k of overhead a month.</p>"
     + "<p>A reporting page: nothing here changes the software, a price or an ad account.</p>"
@@ -1438,7 +1440,7 @@
       const un = rs => rs.reduce((t, r) => t + (num(opRow(r.Month, "All")["Jobs Unproven"]) || 0), 0);
       const a = un(W), b = un(Se);
       if (a + b >= 1) out.push("of these, about " + int0(a) + (Se.length ? " (Dec–Apr) and " + int0(b) + " (May–Sep)" : "")
-        + " rest on money past twice a source's best month: unproven until marketing sees it work");
+        + " rest on money past what a source has shown (twice its best month; Google Local: today's money): unproven until marketing sees it work");
     }
     return out.join(" · ");
   }
@@ -1575,9 +1577,12 @@
     return '<h2 class="asp-h2">Where the bookings come from</h2>'
       + '<p class="asp-lead">Each month\'s bookings by where they come from, with last year\'s same month in grey. <b>Free</b> (returned customers, '
       + "referrals, AI, the website) is last year's month plus this year's growth: what we can count on. <b>Google</b>'s bookings follow the season, "
-      + "not its money (its leads are mostly organic). <b>Paid at tested money</b> is what each source has done before, up to twice its best month. "
-      + "<b>Past it</b> is money no source has spent: each doubling costs more a lead (Google Local's price rose from about $60 to $85 as its money "
-      + "grew 4×), so these bookings are the plan's bet until marketing sees them come. Bookings count in the month they are made; "
+      + "not its money (its leads are mostly organic). <b>Paid at tested money</b> is what each source has done before, up to twice its best month (Google Local: today's money). "
+      + "<b>Past it</b> is money no source has spent: each doubling costs more a lead, so these bookings are the plan's bet until marketing sees "
+      + "them come. Google Local has never spent more than about $19.6k a month and its price already rose this autumn at that money ($50 a lead "
+      + "all last winter, $90 in November), so GigAI plans it at most 1.3× today's money in the winter, 1.5× in March and September and 2× April–August, "
+      + "and holds today's money this month and next while the last 30 days run over $78 a charged lead (over $104 it steps down 30%). "
+      + "It is planned at today's price: if the price falls back to last season's $52, the plan rises with it. Bookings count in the month they are made; "
       + "their moves land over that month and the next two, so the jobs trail the bookings.</p>"
       + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-split"><thead><tr><th></th>'
       + ms.map(m => '<th class="num">' + esc(mShort(m)) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table></div></div>";
@@ -1592,7 +1597,12 @@
     const line = b => "<tr><td>" + esc(b.name) + '</td><td class="num">' + int0(now(b)) + "</td>" + ms.map(m => {
       const h = num(opBaseRow(m, b.key).Hires) || 0, c = opCrewsBase(m, b.key);
       return '<td class="num' + sc(m) + '">' + (c.typed ? "<b>" + n1(c.v) + "</b>" : n1(c.v)) + (h >= 0.5 ? '<span class="asp-hire">+' + int0(h) + "</span>" : "") + "</td>";
-    }).join("") + '<td class="num">' + int0(num(opBaseRow(ms[ms.length - 1], b.key)["Season Crews"])) + "</td></tr>";
+    }).join("") + '<td class="num">' + seasonCell(b) + "</td></tr>";
+    // a season base the plan doesn't budget (Montgomery Co., 3 Dec 2026): its area stays with the nearest base with crews
+    function seasonCell(b) {
+      const last = ms[ms.length - 1], sp = num(opBaseRow(last, b.key)["Season Crews"]) || 0, c = opCrewsBase(last, b.key).v || 0;
+      return int0(sp) + (sp > c + 0.5 ? ' <small class="asp-muted">not budgeted</small>' : "");
+    }
     let body = "";
     ["Main", "Kolbaia"].forEach(br => {
       const mine = show.filter(b => b.branch === br);
@@ -1790,7 +1800,10 @@
   const OP_TYPE = { "Google Local": "pay per lead", Thumbtack: "pay per lead", "Move Buddha": "pay per lead", Yelp: "budget, held", Reddit: "budget",
     Meta: "budget", Pinterest: "budget", Google: "budget, held", Angi: "flat price", "Post Card": "drops", BBB: "listing", Birdeye: "listing" };
   const OP_WEAK = { Angi: 1, Thumbtack: 1, "Move Buddha": 1, Meta: 1 };
-  const SV_VIEWS = [["money", "Money"], ["leads", "Leads"], ["book", "Bookings"], ["rate", "Booking rate"], ["ret", "Return"]];
+  // "Bookings per lead": bookings ÷ all of a source's leads, bad ones too, so it reads lower than Source Analysis's booking rate
+  // (confirmed ÷ qualified); cost per booking and per lead are what a paid-media manager checks first (the plugin review, 3 Dec 2026)
+  const SV_VIEWS = [["money", "Money"], ["leads", "Leads"], ["book", "Bookings"], ["rate", "Bookings per lead"], ["cpb", "Cost per booking"],
+    ["cpl", "Cost per lead"], ["ret", "Billed per $1"]];
   function srcMonthsHtml() {
     const ms = OP_MONTHS, view = SV_VIEWS.some(v => v[0] === S.srcView) ? S.srcView : "money";
     const by = {};
@@ -1818,6 +1831,8 @@
       if (view === "book") return int0(o.b / n);
       if (view === "rate") return o.l ? pct(o.b / o.l) : "—";
       if (free || !(o.s > 0)) return "—";
+      if (view === "cpb") return o.b >= 0.5 ? money(o.s / o.b) : "—";
+      if (view === "cpl") return o.l >= 0.5 ? money(o.s / o.l) : "—";
       const r = o.v / o.s;
       return r < 2 ? '<span class="asp-neg">' + n1(r) + "×</span>" : n1(r) + "×";
     };
@@ -1837,13 +1852,17 @@
       if (view === "leads") return "<b>" + int0(L / n) + "</b>";
       if (view === "book") return "<b>" + int0(bk / n) + "</b>";
       if (view === "rate") return "<b>" + (L ? pct(bk / L) : "—") + "</b>";
+      if (view === "cpb" || view === "cpl") {                                    // the sources with ad money: free bookings cost nothing
+        const p = sum(paid, set), q = view === "cpb" ? p.b : p.l;
+        return "<b>" + (q >= 0.5 ? money(p.s / q) : "—") + "</b>";
+      }
       const rv = set.reduce((t, m) => t + (mo(m, "Return Plan") || 0) * (mo(m, "Ads") || 0), 0), r = ads ? rv / ads : null;
       if (r == null) return "—";
       const y = n === 1 ? mo(set[0], "Return LY") : null;
       return "<b>" + (y != null && r < OP_RETURN_FLOOR * y ? '<span class="asp-neg">' + n1(r) + "×</span>" : n1(r) + "×") + "</b>";
     };
-    const allLabel = { money: "All sources, money", leads: "All sources, leads", book: "All sources, bookings", rate: "All sources, booking rate",
-      ret: "Return on ad money, the plan" }[view];
+    const allLabel = { money: "All sources, money", leads: "All sources, leads", book: "All sources, bookings", rate: "All sources, bookings per lead",
+      cpb: "Sources with ad money, cost per booking", cpl: "Sources with ad money, cost per lead", ret: "Billed per $1 of ad money, the plan" }[view];
     const allRow = '<tr class="asp-sv-t"><td><b>' + allLabel + "</b></td>" + ms.map(m => '<td class="num' + sc(m) + '">' + allCell([m]) + "</td>").join("")
       + '<td class="num asp-sv-p">' + allCell(W) + '</td><td class="num">' + allCell(Se) + "</td></tr>";
     const extra = (label, f) => "<tr><td>" + label + "</td>" + ms.map(m => '<td class="num' + sc(m) + '">' + f([m]) + "</td>").join("")
@@ -1855,8 +1874,8 @@
     const ngRet = set => { const w = set.reduce((t, m) => t + (mo(m, "Ads No Google") || 0), 0);
       const v = set.reduce((t, m) => t + (mo(m, "Return No Google") || 0) * (mo(m, "Ads No Google") || 0), 0);
       return w && set.some(m => mo(m, "Return No Google") != null) ? n1(v / w) + "×" : "—"; };
-    const more = view === "ret" ? extra("Return, last year", set => { const y = wavg(set, "Return LY"); return y == null ? "—" : n1(y) + "×"; })
-      + extra("Return without Google <small>(its bookings are mostly organic)</small>", ngRet)
+    const more = view === "ret" ? extra("Billed per $1, last year", set => { const y = wavg(set, "Return LY"); return y == null ? "—" : n1(y) + "×"; })
+      + extra("Billed per $1 without Google <small>(its bookings are mostly organic)</small>", ngRet)
       : view === "leads" ? extra("Leads, the Season 2027 plan", lt) : "";
     const per = view === "money" || view === "leads" || view === "book" ? "<small>a month</small>" : "";
     const head = "<tr><th>Source</th>" + ms.map(m => '<th class="num' + sc(m) + '">' + esc(mShort(m)) + "</th>").join("")
@@ -1871,7 +1890,10 @@
       + allRow + more + "</tbody></table></div>"
       + '<p class="asp-lead asp-pl-note">Where each source\'s money goes by area: "Ad money per platform and state" below. '
       + (stopped.length ? "Stopped: " + esc(listAnd(stopped.map(platName))) + " (they brought no bookings for the money). " : "")
-      + "Google counts its organic leads too: we can't split them from the ads.</p></div>";
+      + "Google counts its organic leads too: we can't split them from the ads."
+      + (view === "rate" ? " Bookings per lead counts every lead, bad ones too, so it reads lower than the booking rate on Source Analysis (booked ÷ qualified)." : "")
+      + (view === "cpl" ? " Google Local's cost per lead counts the leads that reached Moveboard, so it reads above what Google charges a lead ($90 in November 2026)." : "")
+      + "</p></div>";
   }
   function bindSrc(host) {
     host.querySelectorAll("[data-srcv]").forEach(b => {
@@ -1916,7 +1938,9 @@
       + '<p class="asp-mx-n">Green: less money than the plan\'s ' + kk(meta.ads) + "; red: more; grey —: out of reach, no amount of ad money gets there or the salespeople couldn't work the leads. Each source's "
       + "bookings follow its own past response, up to the most its money has shown it can take; Google search, Angi, postcards and the free sources "
       + "stay as planned (" + kk(meta.fixed_ads) + "); no source drops below 70% of its money. Every area together: one area can still be short "
-      + "where another has room. Giga's version bought every lead at one price.</p>";
+      + "where another has room. Giga's version bought every lead at one price.</p>"
+      + '<p class="asp-mx-n">Past the most a source has ever spent, this table still buys its leads at today\'s price, while the plan above '
+      + "counts them dearer there, so these cells show less money than the plan itself needs for the same jobs.</p>";
     const beRow = d => rows.find(r => r.Matrix === "breakeven" && Math.abs(r.Row - d) < 1e-6);
     const be = d => { const c = beRow(d); return c ? c.Value : null; };
     const beTxt = d => { const c = beRow(d); return !c ? "—" : c.Value != null ? pct1(c.Value) : c.Note === "full" ? "crews full" : "never"; };
@@ -2448,6 +2472,7 @@
       ".asp-bp-h{font-size:13px;font-weight:700;color:var(--ink)}",
       ".asp-bp-or{font-size:12px;color:var(--muted);align-self:center;margin:0 4px}",
       ".asp-hire{color:var(--pos);font-size:12px;font-weight:700;margin-left:3px}",
+      ".asp-muted{color:var(--muted);font-size:12px;font-weight:400}",
       ".asp-chg{font-size:12px;font-weight:700;margin-left:3px}",
       ".asp-est{margin:16px 0 6px;padding-top:14px;border-top:1px solid var(--line-2)}",
       ".asp-est-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}",
