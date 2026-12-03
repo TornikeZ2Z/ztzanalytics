@@ -83,6 +83,8 @@
     "Leads Other", "Booked Other"] };
   DS.op_bads = { table: "mart_opplan_base_ads", cols: ["Month", "Base", "Platform", "Spend Now", "Spend Plan", "Leads Plan", "Bookings Plan", "Jobs Plan",
     "Action", "Why", "Target", "Push Zips"] };
+  // 4 Dec 2026, "push the stuff and make the numbers like what are we doing": how we close the gap, lever by lever
+  DS.op_lev = { table: "mart_opplan_levers", cols: ["Month", "Lever", "Pos", "Label", "Jobs", "Ads", "Jobs Need", "In Plan"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est",
     "Reviews", "Paid Reviews", "Complaints", "Refunds", "Qualified", "Booked", "Paid Count", "Crews Idle"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
@@ -954,7 +956,7 @@
   const OP_MONTHS = ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08", "2027-09"];
   const OP_POOLS = ["NJ+NY", "PA+DE+MD", "CT+MA+RI"];
   const OP_SAY = { "NJ+NY": "NJ + NY", "PA+DE+MD": "PA + DE + MD", "CT+MA+RI": "CT + MA + RI", All: "All pools" };
-  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Kind|Matrix|Note|Base|Name|Branch|Push|Served By|Zip|City|County|Action|Target|Update Date)$/;
+  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Kind|Matrix|Note|Base|Name|Branch|Push|Served By|Zip|City|County|Action|Target|Lever|Label|Update Date)$/;
   const OP_LEVEL = { act: "Act", watch: "Watch", ok: "OK" };
   const OP_HOW = "<p><b>The plan starts from the crews.</b> Jobs needed = crews × jobs a crew. Both are typed under “Your numbers”; "
     + "the defaults are the owner's crew ramp. A month's jobs are booked about half in that month, 42% the month before and 8% earlier, "
@@ -1185,7 +1187,7 @@
     const flTxt = floorSpan(ms);
     const each = ms.map(m => { const L = num(opRow(m, "All")["Leads All"]), dv = opDesk(m).v; return L != null && dv ? L / dv : null; }).filter(v => v != null);
     const most = each.length ? Math.max(...each) : null;
-    const push = "With Google search doubled (the YouTube money back on search), Reddit up and Google Local held near the money it has shown it can take, the plan brings about <b>" + int0(got) + "</b>"
+    const push = "Pushing marketing to feed the crews (Google search by need up to $60k a month in the winter and $100k in the season, Google Local stepped up while its price holds, Reddit up), the plan brings about <b>" + int0(got) + "</b>"
       + (ly ? (got >= ly ? ", more than last year's " : ", against last year's ") + int0(ly) : "");
     const s1 = "From " + esc(mLong(ms[0]).split(" ")[0]) + " to " + esc(mLong(ms[ms.length - 1])) + " your crews need <b>" + int0(need) + " jobs</b>. "
       + push + ": about <b>" + n1(per) + " jobs a crew</b> against the " + flTxt + " you plan.";
@@ -2554,6 +2556,40 @@
       + row("On the desk", i => int0(dk(i))) + row("New ones start", i => (add(i) ? "+" + int0(add(i)) : "—")) + row("HR recruits", i => (add(i + 1) ? int0(add(i + 1)) : "—"))
       + "</tbody></table></div></section>";
   }
+  /* HOW WE CLOSE THE GAP (4 Dec 2026, his words: "the numbers are very low, i need to push the stuff and make the numbers
+     like what are we doing"): the plan re-run lever by lever, each line on top of the one before; the first three are the
+     plan, the sales lines are the salespeople's targets on top. Every base together. */
+  function leversHtml() {
+    const L = (S.op && S.op.lev) || [];
+    if (!L.length) return "";
+    const ms = OP_MONTHS, by = {};
+    L.forEach(r => { by[r.Lever + "|" + r.Month] = r; });
+    const keys = [...new Set(L.slice().sort((a, b) => (a.Pos || 0) - (b.Pos || 0)).map(r => r.Lever))];
+    const lab = k => (L.find(r => r.Lever === k) || {}).Label || k, inPlan = k => num((L.find(r => r.Lever === k) || {})["In Plan"]) === 1;
+    const jobs = (k, m) => num((by[k + "|" + m] || {}).Jobs), ads = k => ms.reduce((t, m) => t + (num((by[k + "|" + m] || {}).Ads) || 0), 0);
+    const need = m => num((by[keys[0] + "|" + m] || {})["Jobs Need"]);
+    const tot = f => ms.reduce((t, m) => t + (f(m) || 0), 0);
+    const planK = keys.filter(inPlan).pop();
+    const cell = v => '<td class="num">' + (v == null ? "—" : int0(v)) + "</td>";
+    const row = (k, i) => {
+      const prev = i ? keys[i - 1] : null, add = prev ? tot(m => jobs(k, m)) - tot(m => jobs(prev, m)) : null;
+      return '<tr class="' + (k === planK ? "asp-lv-plan" : inPlan(k) ? "" : "asp-lv-goal") + '"><td>' + esc(lab(k)) + (k === planK ? " <b>= the plan</b>" : "")
+        + "</td>" + ms.map(m => cell(jobs(k, m))).join("") + '<td class="num"><b>' + int0(tot(m => jobs(k, m))) + "</b>"
+        + (add != null ? ' <small class="asp-muted">' + (add >= 0 ? "+" : "") + int0(add) + "</small>" : "") + '</td><td class="num">' + kk(ads(k)) + "</td></tr>";
+    };
+    const short = k => tot(m => Math.max(0, (need(m) || 0) - (jobs(k, m) || 0)));
+    const last = keys[keys.length - 1];
+    return '<section class="asp-ov-row"><div class="asp-ov-h"><b>How we close the gap</b><span>the jobs each push adds, December to September, every base '
+      + "together; the first lines are the plan, the sales lines are targets for the salespeople on top</span></div>"
+      + '<div class="asp-scroll"><table class="asp-t asp-lv"><thead><tr><th>What we do</th>' + ms.map(m => '<th class="num">' + esc(mShort(m)) + "</th>").join("")
+      + '<th class="num">Dec–Sep</th><th class="num">Ad money</th></tr></thead><tbody>' + keys.map(row).join("")
+      + '<tr class="asp-lv-need"><td><b>What the crews need</b></td>' + ms.map(m => cell(need(m))).join("") + '<td class="num"><b>' + int0(tot(need)) + "</b></td><td></td></tr>"
+      + "</tbody></table></div>"
+      + '<p class="asp-lead">With the plan the crews are short about <b>' + int0(short(planK)) + "</b> jobs over the ten months; with every sales target met, about <b>"
+      + int0(short(last)) + "</b>. The rest has to come from price (cheaper winter moves where the crews are short), new lead sources, or fewer crews. "
+      + "Past the money a platform has shown it can take, each step buys fewer jobs per dollar: these are bets, and the hourly update shows "
+      + "whether they come in. December barely moves: the month is under way.</p></section>";
+  }
   function tabBody(tab, m, cur) {
     if (tab === "all")                                   // every department, in order, on one page
       return OP_TABS.filter(([k]) => k !== "all").map(([k, t]) => '<section class="asp-all-sec"><h2 class="asp-h2 asp-all-h">' + esc(t) + "</h2>"
@@ -2574,7 +2610,7 @@
     if (tab === "finance") return todoHtml(tab, m, cur) + parts.fin + parts.qual + parts.price + mxHtml();
     const i = OP_MONTHS.indexOf(m);
     return '<section class="asp-todo asp-todo-ov"><h2>What to do in ' + esc(mLong(m)) + '</h2><div class="asp-pl-cards asp-pl-one">' + monthCard(m, i, cur) + "</div></section>"
-      + overviewHtml() + splitHtml() + inputsHtml() + fold("months", "Every month's steps, December to September", timelineHtml(cur));
+      + leversHtml() + overviewHtml() + splitHtml() + inputsHtml() + fold("months", "Every month's steps, December to September", timelineHtml(cur));
   }
   function bindTabs(host) {
     const keep = () => { const y = window.scrollY; paint(host); window.scrollTo(0, y); };
@@ -2627,11 +2663,12 @@
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
         // (the Operating Plan's tables likewise: the page never blocks before they exist)
-        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1, op_bads: 1 };
-        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz, opba] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip", "op_bads"]
+        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1, op_bads: 1, op_lev: 1 };
+        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz, opba, oplv] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip", "op_bads", "op_lev"]
           .map(k => soft[k] ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
         S.op = opPrep(opm, opa, opr, opo, opx, opb, opz, opba);
+        S.op.lev = (oplv || []).map(opConv);
         S.opStopC = {};
         S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
@@ -2836,6 +2873,10 @@
       ".asp-all-sec{margin-top:28px;padding-top:6px;border-top:2px solid var(--line-2)}",
       ".asp-all-sec:first-child{margin-top:8px;border-top:0}",
       ".asp-all-h{font-size:19px;margin:10px 0 6px}",
+      ".asp-lv td,.asp-lv th{white-space:nowrap}",
+      ".asp-lv .asp-lv-plan td{background:var(--pos-bg,rgba(16,185,129,.08));font-weight:600}",
+      ".asp-lv .asp-lv-goal td{color:var(--muted)}",
+      ".asp-lv .asp-lv-need td{border-top:2px solid var(--line-2)}",
       ".asp-chg{font-size:12px;font-weight:700;margin-left:3px}",
       ".asp-est{margin:16px 0 6px;padding-top:14px;border-top:1px solid var(--line-2)}",
       ".asp-est-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}",
