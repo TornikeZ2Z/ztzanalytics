@@ -71,6 +71,9 @@
     "Bookings Plan", "Mult", "Why", "Cap", "Leads Plan", "Billed Plan"] };
   DS.op_reads = { table: "mart_opplan_reads", cols: ["Pos", "Dept", "Level", "Text", "Metric", "Value"] };
   DS.op_mx = { table: "mart_opplan_matrix", cols: ["Month", "Matrix", "Row", "Col", "Value", "Note"] };
+  DS.op_base = { table: "mart_opplan_base", cols: ["Month", "Base", "Name", "Branch", "Pool", "Kind", "Crews", "Crews Default", "Crews Typed", "Hires",
+    "Season Crews", "Jobs Need", "Jobs", "Leads", "Ads", "Profit", "Share", "Demand Share", "Push", "Served By", "Crews Now", "Lat", "Lon"] };
+  DS.op_zip = { table: "mart_opplan_zip", cols: ["Zip", "State", "City", "County", "Base", "Tier", "Leads 12m", "Lat", "Lon"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
@@ -941,7 +944,7 @@
   const OP_MONTHS = ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08", "2027-09"];
   const OP_POOLS = ["NJ+NY", "PA+DE+MD", "CT+MA+RI"];
   const OP_SAY = { "NJ+NY": "NJ + NY", "PA+DE+MD": "PA + DE + MD", "CT+MA+RI": "CT + MA + RI", All: "All pools" };
-  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Kind|Matrix|Note|Update Date)$/;
+  const OP_TEXT = /^(Month|Pool|Platform|State|Why|Cap|Dept|Level|Text|Metric|Kind|Matrix|Note|Base|Name|Branch|Push|Served By|Zip|City|County|Update Date)$/;
   const OP_LEVEL = { act: "Act", watch: "Watch", ok: "OK" };
   const OP_HOW = "<p><b>The plan starts from the crews.</b> Jobs needed = crews × jobs a crew. Both are typed under “Your numbers”; "
     + "the defaults are the owner's crew ramp. A month's jobs are booked about half in that month, 42% the month before and 8% earlier, "
@@ -989,11 +992,13 @@
   const int0 = v => v == null || !isFinite(v) ? "—" : Math.round(v).toLocaleString("en-US");
   const kk = v => v == null || !isFinite(v) ? "—" : (v < 0 ? "−" : "") + "$" + Math.round(Math.abs(v) / 1000).toLocaleString("en-US") + "k";
 
-  function opPrep(mo, ads, reads, over, mx) {
-    const rows = (mo || []).map(opConv), by = {};
+  function opPrep(mo, ads, reads, over, mx, base, zip) {
+    const rows = (mo || []).map(opConv), by = {}, baseRows = (base || []).map(opConv), baseBy = {};
     rows.forEach(r => { by[r.Month + "|" + r.Pool] = r; });
+    baseRows.forEach(r => { baseBy[r.Month + "|" + r.Base] = r; });
     return { rows, by, ads: (ads || []).map(opConv), reads: (reads || []).map(opConv).sort((a, b) => (a.Pos || 0) - (b.Pos || 0)),
-      over: (over || []).map(opConv).sort((a, b) => (a.Month < b.Month ? -1 : a.Month > b.Month ? 1 : 0)), mx: (mx || []).map(opConv) };
+      over: (over || []).map(opConv).sort((a, b) => (a.Month < b.Month ? -1 : a.Month > b.Month ? 1 : 0)), mx: (mx || []).map(opConv),
+      base: baseRows, baseBy, zip: (zip || []).map(opConv) };
   }
   const opRow = (m, p) => S.op.by[m + "|" + p] || {};
   /* the plan month the engine built for (its "today" is New York's): the first one carrying the books */
@@ -1012,6 +1017,11 @@
      default at once). "wait" marks a value the plan hasn't been rebuilt with yet. */
   const opDef = (r, k) => (num(r[k + " Default"]) != null ? num(r[k + " Default"]) : num(r[k]));
   function opCrews(m, pool) {
+    const mine = opBases().filter(b => b.pool === pool);
+    if (mine.length && opPlanMonths().includes(m)) {                  // a pool's crews are its bases' (3 Dec 2026)
+      const xs = mine.map(b => opCrewsBase(m, b.key));
+      return { v: xs.reduce((a, x) => a + (x.v || 0), 0), def: xs.reduce((a, x) => a + (x.def || 0), 0), typed: xs.some(x => x.typed), wait: xs.some(x => x.wait) };
+    }
     const t = opTyped("crews", m, pool), r = opRow(m, pool), v = t != null ? t : opDef(r, "Crews");
     return { v, def: opDef(r, "Crews"), typed: t != null, wait: opReady() && num(r.Crews) != null && v !== num(r.Crews) };
   }
@@ -1345,16 +1355,195 @@
   }
   function overviewHtml() {
     if (!S.op.over.length) return '<div class="asp-ov"><p class="asp-lead">The month-by-month overview arrives with the next hourly update.</p></div>';
-    const area = OV_AREAS.some(a => a[0] === S.ovArea) ? S.ovArea : "All", rows = ovRowsOf(area);
+    const sel = opSel(), rows = sel ? opBaseSum(sel) : ovRowsOf("All");
     const A = rows.filter(r => r.Kind === "actual"), P = rows.filter(r => r.Kind === "plan");
-    const pills = OV_AREAS.map(([k, t]) => '<button type="button" class="asp-ov-pill' + (k === area ? " on" : "") + '" data-ova="' + k + '">' + esc(t) + "</button>").join("");
     const keys = '<div class="asp-ov-keys">' + (A.length ? '<span><i class="asp-ov-ka"></i>Actual, ' + esc(ovSpan(A.map(r => r.Month))) + "</span>" : "")
       + (P.length ? '<span><i class="asp-ov-kp"></i>Plan, ' + esc(mLong(P[0].Month)) + " – " + esc(mLong(P[P.length - 1].Month)) + "</span>" : "")
       + '<span><i class="asp-ov-kn"></i>Jobs your crews need</span></div>';
-    const body = OV_ROWS.filter(o => area === "All" || !o.co).map(o => '<section class="asp-ov-row"><div class="asp-ov-h"><b>' + esc(o.t) + "</b><span>" + esc(ovSummary(o, rows)) + "</span></div>"
+    const body = OV_ROWS.filter(o => !sel || o.k !== "Sales").map(o => '<section class="asp-ov-row"><div class="asp-ov-h"><b>' + esc(o.t) + "</b><span>" + esc(ovSummary(o, rows)) + "</span></div>"
       + ovBars(rows, o.k, o.money, o.need, o.t) + "</section>").join("");
-    return '<div class="asp-ov"><h2 class="asp-h2">2026 and the plan, month by month</h2><div class="asp-ov-pills" role="group" aria-label="Area">' + pills + "</div>" + keys + body
-      + (area === "All" ? ovPlatforms() : '<p class="asp-lead asp-pl-note">Salespeople, marketing money and profit are company-wide: pick All areas to see them.</p>') + "</div>";
+    const who = sel ? listAnd(opBases().filter(b => sel.includes(b.key)).map(b => b.name)) : "";
+    return '<div class="asp-ov"><h2 class="asp-h2">2026 and the plan, month by month' + (sel ? ": " + esc(who) : "") + "</h2>" + keys + body
+      + (!sel ? ovPlatforms() : '<p class="asp-lead asp-pl-note">The salespeople serve every base: pick All bases to see them. A base\'s money and profit are the '
+        + "company's, shared out by its jobs; its 2026 numbers split each area's by where its jobs were.</p>") + "</div>";
+  }
+  /* ---------------------------------------------------------------- the bases (3 Dec 2026)
+     His words: "i need this plan for each base separatly, including when to hire in which base not in combined states.
+     i need filters therefore for each base too, and it should be multi select. i need some map highlights for
+     marketing to show where to promote - not on zip level here (just download zip code list button) but highlighted on
+     map"; "Yes, build it" on the drawing. mart_opplan_base (Month x Base, actual then plan) and mart_opplan_zip (the tier
+     1-2 zips and their base). The overview, the hiring table and the map follow the bases picked; the department plan
+     stays every base together. */
+  const OP_BRANCH_SAY = { Main: "Main branch", Kolbaia: "Kolbaia branch" };
+  const OP_PUSH_COL = { push: "#1D9E75", keep: "#EF9F27", hold: "#888780" };
+  const OP_PUSH_SAY = { push: "Push", keep: "Keep", hold: "Hold" };
+  function opBases() {
+    const seen = new Map();
+    ((S.op && S.op.base) || []).forEach(r => { if (!seen.has(r.Base)) seen.set(r.Base, { key: r.Base, name: r.Name || r.Base, branch: r.Branch, pool: r.Pool, lat: num(r.Lat), lon: num(r.Lon) }); });
+    return [...seen.values()];
+  }
+  const opBaseRow = (m, b) => ((S.op && S.op.baseBy) || {})[m + "|" + b] || {};
+  function opSel() {
+    const all = opBases().map(b => b.key), s = (S.bases || []).filter(k => all.includes(k));
+    return s.length && s.length < all.length ? s : null;
+  }
+  const opPlanMonths = () => OP_MONTHS.filter(m => ((S.op && S.op.base) || []).some(r => r.Month === m && r.Kind === "plan"));
+  function basePickHtml() {
+    const bs = opBases();
+    if (!bs.length) return "";
+    const sel = opSel();
+    const branch = b => { const ks = bs.filter(x => x.branch === b).map(x => x.key); return !!sel && sel.length === ks.length && ks.every(k => sel.includes(k)); };
+    const chip = (label, on, attr) => '<button type="button" class="asp-ov-pill' + (on ? " on" : "") + '" ' + attr + ">" + esc(label) + "</button>";
+    return '<div class="asp-bp"><span class="asp-bp-h">Bases</span><div class="asp-ov-pills" role="group" aria-label="Bases">' + chip("All bases", !sel, 'data-bp="*"')
+      + ["Main", "Kolbaia"].map(b => chip(OP_BRANCH_SAY[b], branch(b), 'data-bp="branch:' + b + '"')).join("")
+      + '<span class="asp-bp-or">or pick any</span>' + bs.map(b => chip(b.name, !!sel && sel.includes(b.key), 'data-bp="' + esc(b.key) + '"')).join("")
+      + "</div></div>";
+  }
+  function bindBases(host) {
+    host.querySelectorAll("[data-bp]").forEach(btn => btn.onclick = () => {
+      const a = btn.getAttribute("data-bp"), all = opBases().map(b => b.key), sel = opSel();
+      if (a === "*") S.bases = null;
+      else if (a.startsWith("branch:")) S.bases = opBases().filter(b => b.branch === a.slice(7)).map(b => b.key);
+      else {
+        const cur = sel ? sel.slice() : [], i = cur.indexOf(a);
+        if (i >= 0) cur.splice(i, 1); else cur.push(a);
+        S.bases = cur.length && cur.length < all.length ? cur : null;
+      }
+      const y = window.scrollY; paint(host); window.scrollTo(0, y);
+    });
+  }
+  /* the overview's rows for the picked bases: their crews, leads, jobs, needs, money and profit added up */
+  function opBaseSum(sel) {
+    const by = {};
+    (S.op.base || []).filter(r => sel.includes(r.Base)).forEach(r => {
+      const x = by[r.Month] = by[r.Month] || { Month: r.Month, Kind: r.Kind, Crews: null, Leads: null, Jobs: null, "Jobs Need": null, Ads: null, Profit: null, Sales: null };
+      ["Crews", "Leads", "Jobs", "Jobs Need", "Ads", "Profit"].forEach(k => { const v = num(r[k]); if (v != null) x[k] = (x[k] || 0) + v; });
+    });
+    return Object.values(by).sort((a, b) => (a.Month < b.Month ? -1 : 1));
+  }
+  function opCrewsBase(m, b) {
+    const t = opTyped("crews", m, b), r = opBaseRow(m, b), v = t != null ? t : opDef(r, "Crews");
+    return { v, def: opDef(r, "Crews"), typed: t != null, wait: opReady() && num(r.Crews) != null && v !== num(r.Crews) };
+  }
+  /* crews and hiring by base: today, each month with the new crews it brings, and the Season 2027 plan */
+  function hireHtml() {
+    const bs = opBases(), ms = opPlanMonths();
+    if (!bs.length || !ms.length) return "";
+    const sel = opSel(), show = bs.filter(b => !sel || sel.includes(b.key));
+    const sc = m => (m >= OP_SEASON_FROM ? " asp-dp-s" : "");
+    const now = b => num(opBaseRow(ms[0], b.key)["Crews Now"]) || 0;
+    const head = '<tr><th>Base</th><th class="num">Today</th>' + ms.map(m => '<th class="num' + sc(m) + '">' + esc(mShort(m)) + "</th>").join("") + '<th class="num">Season plan</th></tr>';
+    const line = b => "<tr><td>" + esc(b.name) + '</td><td class="num">' + int0(now(b)) + "</td>" + ms.map(m => {
+      const h = num(opBaseRow(m, b.key).Hires) || 0, c = opCrewsBase(m, b.key);
+      return '<td class="num' + sc(m) + '">' + (c.typed ? "<b>" + n1(c.v) + "</b>" : n1(c.v)) + (h >= 0.5 ? '<span class="asp-hire">+' + int0(h) + "</span>" : "") + "</td>";
+    }).join("") + '<td class="num">' + int0(num(opBaseRow(ms[ms.length - 1], b.key)["Season Crews"])) + "</td></tr>";
+    let body = "";
+    ["Main", "Kolbaia"].forEach(br => {
+      const mine = show.filter(b => b.branch === br);
+      if (!mine.length) return;
+      body += '<tr class="asp-sv-g"><td colspan="' + (ms.length + 3) + '">' + (br === "Main" ? "Main branch: HR hires these crews" : "Kolbaia branch: he hires his own") + "</td></tr>"
+        + mine.map(line).join("")
+        + '<tr class="asp-sv-t"><td><b>' + (br === "Main" ? "HR hires, Main" : "Kolbaia hires") + "</b></td><td></td>" + ms.map((m, i) => {
+          const tot = mm => mine.reduce((t, b) => t + (opCrewsBase(mm, b.key).v || 0), 0);
+          const h = tot(m) - (i ? tot(ms[i - 1]) : mine.reduce((t, b) => t + now(b), 0));
+          return '<td class="num' + sc(m) + '"><b>' + (h >= 0.5 ? "+" + int0(h) : "") + "</b></td>";
+        }).join("") + "<td></td></tr>";
+    });
+    return '<section class="asp-ov-row asp-dp-sec"><div class="asp-ov-h"><b>Crews and hiring by base</b><span>today, each month (+ the new crews it brings) and the Season 2027 plan; '
+      + 'HR recruits a month ahead; a new crew goes to the base furthest from its season crews; type a base under "Your numbers"</span></div>'
+      + '<div class="asp-dp-wrap"><table class="asp-dp asp-sv-tb"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div></section>";
+  }
+  /* where marketing promotes: the counties of each base's tier 1-2 zips, shaded by what its crews need that month */
+  function mapHtml() {
+    const bs = opBases(), ms = opPlanMonths();
+    if (!bs.length || !ms.length || !((S.op && S.op.zip) || []).length) return "";
+    const m = ms.includes(S.mapMonth) ? S.mapMonth : ms[0], sel = opSel();
+    const zs = S.op.zip.filter(z => !sel || sel.includes(z.Base));
+    const tally = { push: [], keep: [], hold: [] };
+    bs.filter(b => !sel || sel.includes(b.key)).forEach(b => { const p = opBaseRow(m, b.key).Push; (tally[p] || tally.hold).push(b.name); });
+    const say = k => (tally[k].length ? '<span><i style="background:' + OP_PUSH_COL[k] + '"></i>' + OP_PUSH_SAY[k] + ": " + esc(listAnd(tally[k])) + "</span>" : "");
+    return '<section class="asp-ov-row asp-map-sec"><div class="asp-ov-h"><b>Where marketing promotes</b><span>the counties of each base\'s tier 1–2 zip codes, '
+      + "shaded by what its crews need: push where its own area brings under 85% of its crews' need, keep under 100%, hold above</span></div>"
+      + '<div class="asp-ov-pills">' + ms.map(x => '<button type="button" class="asp-ov-pill' + (x === m ? " on" : "") + '" data-mapm="' + x + '">' + esc(mShort(x)) + "</button>").join("") + "</div>"
+      + '<div class="asp-ov-keys">' + say("push") + say("keep") + say("hold") + "</div>"
+      + '<div class="asp-map" id="opMap" data-m="' + m + '"></div>'
+      + '<div class="asp-map-foot"><button type="button" class="asp-btn" data-zipdl="1">Download the zip code list (' + int0(zs.length) + ")</button>"
+      + '<span class="asp-faint">Tier 1–2 zip codes of the bases picked, with each base\'s step for ' + esc(mLong(m)) + ".</span></div></section>";
+  }
+  const opCountyKey = (st, name) => String(st || "") + "|" + String(name || "").toLowerCase().replace(/ county$/, "").replace(/[^a-z]/g, "");
+  /* Leaflet, as the Area Plan's map loads it: one copy for the whole portal (its tags are found by their src) */
+  function opLeaflet(cb) {
+    if (window.L && window.L.map) { cb(); return; }
+    const css = "assets/vendor/leaflet/leaflet.css", js = "assets/vendor/leaflet/leaflet.js";
+    if (![...document.querySelectorAll("link[rel=stylesheet]")].some(l => (l.getAttribute("href") || "") === css)) {
+      const lc = document.createElement("link");
+      lc.rel = "stylesheet"; lc.href = css;
+      document.head.appendChild(lc);
+    }
+    let sc = [...document.querySelectorAll("script")].find(x => (x.getAttribute("src") || "") === js);
+    if (sc) { sc.addEventListener("load", () => cb()); return; }
+    sc = document.createElement("script");
+    sc.src = js;
+    sc.onload = () => cb();
+    document.head.appendChild(sc);
+  }
+  async function drawMap(box) {
+    if (!window.L || !box.isConnected) return;
+    if (!S.counties) {
+      try { S.counties = await (await fetch("assets/vendor/geo/counties8.geojson")).json(); } catch (e) { S.counties = { type: "FeatureCollection", features: [] }; }
+    }
+    if (!box.isConnected) return;
+    const m = box.getAttribute("data-m"), sel = opSel(), bs = opBases(), name = {};
+    bs.forEach(b => { name[b.key] = b.name; });
+    const cnt = {};
+    S.op.zip.forEach(z => { const k = opCountyKey(z.State, z.County), c = cnt[k] = cnt[k] || {}; c[z.Base] = (c[z.Base] || 0) + (num(z["Leads 12m"]) || 1); });
+    const baseOf = k => { const c = cnt[k]; return c ? Object.keys(c).sort((a, b) => c[b] - c[a])[0] : null; };
+    const map = L.map(box, { scrollWheelZoom: false, attributionControl: false });
+    const pts = bs.filter(b => (!sel || sel.includes(b.key)) && b.lat != null && b.lon != null).map(b => [b.lat, b.lon]);
+    if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(pts.length > 1 ? 0.35 : 0.9)); else map.setView([40.8, -74.3], 7);   // the view first: Leaflet draws shapes against it
+    L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxZoom: 14 }).addTo(map);
+    L.geoJSON(S.counties, {
+      style: f => {
+        const b = baseOf(opCountyKey(f.properties.st, f.properties.key || f.properties.name));
+        if (!b) return { stroke: false, fillOpacity: 0 };
+        const on = !sel || sel.includes(b), p = opBaseRow(m, b).Push || "hold";
+        return { color: OP_PUSH_COL[p], weight: 0.7, opacity: on ? 0.8 : 0.15, fillColor: OP_PUSH_COL[p], fillOpacity: on ? (p === "hold" ? 0.15 : 0.45) : 0.04 };
+      },
+      onEachFeature: (f, l) => {
+        const b = baseOf(opCountyKey(f.properties.st, f.properties.key || f.properties.name));
+        if (b) {
+          const r = opBaseRow(m, b), by = r["Served By"];
+          l.bindTooltip(esc(f.properties.name) + ", " + esc(f.properties.st) + " · " + esc(name[b] || b) + (by ? " (no crews yet: from " + esc(name[by] || by) + ")" : "")
+            + ": " + esc(OP_PUSH_SAY[r.Push] || "Hold"));
+        }
+      },
+    }).addTo(map);
+    bs.forEach(b => {
+      if (b.lat == null || b.lon == null) return;
+      const on = !sel || sel.includes(b.key);
+      L.circleMarker([b.lat, b.lon], { radius: 6, color: "#1f2937", weight: 1, fillColor: "#1f2937", fillOpacity: on ? 0.9 : 0.25 })
+        .bindTooltip(esc(b.name), { permanent: on, direction: "right" }).addTo(map);
+    });
+  }
+  function zipCsv() {
+    const sel = opSel(), box = document.querySelector("#opMap"), m = (box && box.getAttribute("data-m")) || opPlanMonths()[0];
+    const q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+    const lines = [["Zip", "State", "City", "County", "Base", "Tier", "Leads 12 months", "Step " + m].map(q).join(",")];
+    (S.op.zip || []).filter(z => !sel || sel.includes(z.Base)).forEach(z => {
+      lines.push(['="' + z.Zip + '"', z.State, z.City, z.County, (opBases().find(b => b.key === z.Base) || {}).name || z.Base, z.Tier, z["Leads 12m"],
+        OP_PUSH_SAY[opBaseRow(m, z.Base).Push] || "Hold"].map(q).join(","));
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+    a.download = "Zip codes to promote - " + (sel ? sel.join(", ") : "all bases") + " - " + m + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function bindMap(host) {
+    host.querySelectorAll("[data-mapm]").forEach(b => b.onclick = () => { S.mapMonth = b.getAttribute("data-mapm"); const y = window.scrollY; paint(host); window.scrollTo(0, y); });
+    const dl = host.querySelector("[data-zipdl]");
+    if (dl) dl.onclick = zipCsv;
+    const box = host.querySelector("#opMap");
+    if (box) opLeaflet(() => drawMap(box));
   }
   /* ---------------------------------------------------------------- the department plan (2 Dec 2026)
      His words: "our operation plan should be full all inclusive plan for every department - meaning that for example we
@@ -1407,7 +1596,9 @@
       row("Revenue", m => bigK((got(m) || 0) * (num(opRow(m, "All").Bill) || 0)))
       + row("Marketing", m => kk(num(opRow(m, "All").Ads)))
       + row("Profit", m => kk(num(opRow(m, "All")["Profit Levers"])))));
-    return '<div class="asp-dp-all"><h2 class="asp-h2">What each department does, month by month</h2>' + target + ops + sales + mkt + price + fin + "</div>";
+    return '<div class="asp-dp-all"><h2 class="asp-h2">What each department does, month by month</h2>'
+      + (opSel() ? '<p class="asp-lead asp-pl-note">This part is every base together; the overview, the hiring table and the map above follow the bases you picked.</p>' : "")
+      + target + ops + sales + mkt + price + fin + "</div>";
   }
   /* every source by month (3 Dec 2026, his "this things should be kinda combined" and "i need montlhy view of the top
      matrix"): one table, a source a row and a month a column, switched between money, leads, bookings, booking rate and
@@ -1594,17 +1785,22 @@
     const crews = row("Crews", m => {
       const c = opCrewsAll(m);
       return '<button type="button" class="asp-op-cb' + (c.typed ? " asp-op-typed" : "") + (S.opEdit === m ? " on" : "") + '" data-opm="' + m + '" title="Change the crews of '
-        + esc(mLong(m)) + ', by area"' + (can ? "" : " disabled") + ">" + (c.v == null ? "—" : n1(c.v)) + "</button>" + wait(c);
+        + esc(mLong(m)) + ', by base"' + (can ? "" : " disabled") + ">" + (c.v == null ? "—" : n1(c.v)) + "</button>" + wait(c);
     });
-    const ed = S.opEdit ? '<div class="asp-op-ed" data-m="' + S.opEdit + '"><b>Crews in ' + esc(mLong(S.opEdit)) + "</b>" + OP_POOLS.map(p => {
+    const edBases = opBases();
+    const ed = S.opEdit ? '<div class="asp-op-ed" data-m="' + S.opEdit + '"><b>Crews in ' + esc(mLong(S.opEdit)) + "</b>" + (edBases.length ? edBases.map(b => {
+      const c = opCrewsBase(S.opEdit, b.key), d = c.def;
+      return "<label>" + esc(b.name) + ' <input class="asp-op-in" data-opp="' + esc(b.key) + '" inputmode="numeric" value="' + (c.typed ? esc(String(c.v)) : "")
+        + '" placeholder="' + (d == null ? "" : esc(String(d))) + '"></label>';
+    }) : OP_POOLS.map(p => {
       const c = opCrews(S.opEdit, p), d = c.def;
       return "<label>" + esc(OP_SAY[p]) + ' <input class="asp-op-in" data-opp="' + esc(p) + '" inputmode="numeric" value="' + (c.typed ? esc(String(c.v)) : "")
         + '" placeholder="' + (d == null ? "" : esc(String(d))) + '"></label>';
-    }).join("") + '<button type="button" class="asp-btn asp-op-save">Save</button><button type="button" class="asp-btn asp-op-cancel">Cancel</button>'
+    })).join("") + '<button type="button" class="asp-btn asp-op-save">Save</button><button type="button" class="asp-btn asp-op-cancel">Cancel</button>'
       + '<span class="asp-faint">Leave a box empty for the default.</span></div>' : "";
     return '<h2 class="asp-h2">Your numbers</h2>'
       + '<p class="asp-lead">The plan runs from these. Type over any month; the plan follows within the hour. Bold is typed, the rest is the default: '
-      + "your crew ramp, 20–26 jobs a crew, and 9 salespeople now rising to 18 by April." + (can ? " Click a month's crews to set them by area. Every change is logged." : " Typing opens once the page's inputs are set up." + (S.inputsErr ? " (" + esc(S.inputsErr) + ")" : "")) + "</p>"
+      + "your crew ramp, 20–26 jobs a crew, and 9 salespeople now rising to 18 by April." + (can ? " Click a month's crews to set them by base. Every change is logged." : " Typing opens once the page's inputs are set up." + (S.inputsErr ? " (" + esc(S.inputsErr) + ")" : "")) + "</p>"
       + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-op-t"><thead><tr><th></th>'
       + OP_MONTHS.map(m => '<th class="num">' + esc(mShort(m)) + "</th>").join("") + "</tr></thead><tbody>"
       + crews + row("Jobs a crew", m => box("data-opf", opFloor(m), m, "Jobs a crew", "decimal")) + row("Salespeople", m => box("data-opd", opDesk(m), m, "Salespeople", "numeric"))
@@ -1771,7 +1967,7 @@
       : '<p class="asp-lead">The Ad Spend Plan\'s numbers aren\'t ready. They are rebuilt with the hourly data run.</p>';
     const cur = op ? opCur() : null;
     host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap)
-      + (op ? verdictHtml(cur) + overviewHtml() + deptHtml() + mxHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
+      + (op ? verdictHtml(cur) + basePickHtml() + overviewHtml() + hireHtml() + mapHtml() + deptHtml() + mxHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
           + '<h2 class="asp-h2">The detail</h2>'
           + fold("stand", "This month by area: where the bookings stand", standHtml())
           + fold("pool", "Every month and area in numbers", opPoolHtml()) + fold("ads", "Ad money per platform and state", opAdsHtml())
@@ -1789,7 +1985,7 @@
     bindReview(host);
     bindOp(host);
     foldBind(host);
-    if (op) { bindOverview(host); bindMx(host); bindSrc(host); }
+    if (op) { bindOverview(host); bindMx(host); bindSrc(host); bindBases(host); bindMap(host); }
     if (S.open) {
       const r = d.ch.find(x => x.Family === S.open);
       const box = host.querySelector("#apDetail");
@@ -1808,11 +2004,11 @@
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
         // (the Operating Plan's tables likewise: the page never blocks before they exist)
-        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1 };
-        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx"]
+        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1 };
+        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip"]
           .map(k => soft[k] ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
-        S.op = opPrep(opm, opa, opr, opo, opx);
+        S.op = opPrep(opm, opa, opr, opo, opx, opb, opz);
         S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
         await Promise.all([loadReview(), loadInputs()]);
@@ -2006,6 +2202,12 @@
       ".asp-pl-verdict{font-size:16px;line-height:1.6;max-width:120ch}",
       ".asp-ov{margin:16px 0 6px}",
       ".asp-dp-all{margin:18px 0 6px}",
+      ".asp-bp{display:flex;gap:10px;align-items:baseline;margin:14px 0 2px;flex-wrap:wrap}",
+      ".asp-bp-h{font-size:13px;font-weight:700;color:var(--ink)}",
+      ".asp-bp-or{font-size:12px;color:var(--muted);align-self:center;margin:0 4px}",
+      ".asp-hire{color:var(--pos);font-size:12px;font-weight:700;margin-left:3px}",
+      ".asp-map{height:440px;border-radius:12px;overflow:hidden;margin:6px 0;border:1px solid var(--line-2)}",
+      ".asp-map-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}",
       ".asp-dp.asp-mx-t{table-layout:auto}",
       ".asp-dp.asp-sv-tb{table-layout:auto;width:auto;min-width:100%}",
       ".asp-dp.asp-sv-tb td{overflow:visible}",
