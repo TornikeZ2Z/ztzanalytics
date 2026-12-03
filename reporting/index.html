@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="aaabbb0f277c7238a83b1856b3c61ebb353ecd15">
+<meta name="ztz-ref" content="e7fee6f84a94f1e553d8eaa00aa33ecdf142b9fe">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -323,6 +323,7 @@ const GROUP_OVERRIDE = {
   // a sales tool AND a support tool: the same transcripts answer "did we call them back"
   // and "what did we actually say to this customer" (his ask 2026-09-04)
   "conversations": ["sales", "customer-service"], "sales-comms": "sales", "sales-trackers": "sales", "estimate-accuracy": "sales",
+  "bad-leads": "sales" /* 3 Dec 2026, his ask via the Secretary: the 2026 bad leads statistics board */,
   // Sales team (2026-10-16): the roster Ruso switches reps on and off in. Id "sales-roster":
   // "sales-team" is the RETIRED legacy page below, and pages/sales-team.js is Sales Person Analysis
   "sales-roster": "sales",
@@ -375,7 +376,7 @@ function inOwnerGroupsOnly(id) {
 /* explicit per-container item order (numbers are scoped within each group's display list) */
 const NAV_ORDER = {
   "monthly-report": 1, "seasonal-report": 1.5, "analysis-by-category": 2, "things-to-do": 0.6, "bugs-requests": 0.5, "budget-planner": 0.4, "operating-plan": 0.3, "transcripts": 0.45, "watchers": 0.4,
-  "sales-command": 0.5, "sales-roster": 0.55, "sales-of-the-month": 0.6, "support-of-the-month": 0.65, "conversations": 0.7, "sales-comms": 0.8, "sales-trackers": 0.9, "estimate-accuracy": 0.95, "sales-funnel": 1, "sales-perf": 2, "demand-analysis": 5,
+  "sales-command": 0.5, "sales-roster": 0.55, "sales-of-the-month": 0.6, "support-of-the-month": 0.65, "conversations": 0.7, "sales-comms": 0.8, "sales-trackers": 0.9, "estimate-accuracy": 0.95, "bad-leads": 0.97, "sales-funnel": 1, "sales-perf": 2, "demand-analysis": 5,
   "mkt-roi": 1, "mkt-sources": 2, "mkt-phone": 3,
   "money-flow": 1, "day-closing": 1.5, "foreman-closings": 2, "ld-planning": 3, "packing-control": 4, "job-control": 4, "packing-sales": 4.5, "foreman-assessment": 6, "crew-salaries": 6.5, "fuel-control": 7, "foreman-late": 7.5, "log-foreman": 8, "log-packing": 9,
   "hr-directory": 1, "hr-questionnaire": 2,
@@ -456,7 +457,7 @@ const PAGE_ICONS = {
   "angi-vs-moveboard": "compass", "reviews-team": "star", "support-team": "shield", "lead-source-analysis": "compass", "source-analysis": "compass", "movers-analysis": "megaphone",
   "financial-team": "trend", "sales-team": "user", "marketing-team": "megaphone", "logistics-team": "tool",
   // themed dashboards + settings (2026-07-09 restructure)
-  "sales-command": "gauge", "sales-roster": "users", "sales-of-the-month": "star", "support-of-the-month": "shield", "conversations": "chat", "sales-comms": "user", "sales-trackers": "activity", "estimate-accuracy": "trend", "sales-funnel": "funnel", "sales-perf": "user", "sales-geo": "pin", "demand-analysis": "calendar",
+  "sales-command": "gauge", "sales-roster": "users", "sales-of-the-month": "star", "support-of-the-month": "shield", "conversations": "chat", "sales-comms": "user", "sales-trackers": "activity", "estimate-accuracy": "trend", "bad-leads": "archive", "sales-funnel": "funnel", "sales-perf": "user", "sales-geo": "pin", "demand-analysis": "calendar",
   "mkt-roi": "trend", "mkt-sources": "compass", "mkt-phone": "phone",
   "log-foreman": "tool", "log-packing": "box",
   "fin-revenue": "trend", "fin-rr": "trend", "rev-production": "star",
@@ -1064,6 +1065,7 @@ const PAGE_DATASETS = {
   "sales-comms": ["mart_sales_call_score"],
   "sales-trackers": [],      // loads its own eval + score tables; verdicts ignore the global bar
   "estimate-accuracy": [],   // own bar (move dates, people, job type); exclusions via /api/_eaex
+  "bad-leads": [],   // its own company + year pickers own the window
   "money-flow": [],          // loads fct_money_flow itself + the /api/_mf live overlay
   "day-closing": [],         // loads via /api/_dc (bridge/day_closing.py); no global slicers apply
   "ld-planning": [],         // loads fct_ld_planning itself; no global slicers apply
@@ -1389,7 +1391,7 @@ const BARE_CHROME = new Set(["sales-of-the-month", "support-of-the-month", "revi
   // another page emptied it completely, which is worse than useless -- it looked like there
   // were no Straight jobs at all.
   "straight-vs-local",
-  "area-plan", "area-review", "truck-economics", "job-pnl", "flat-rate", "fixed-costs", "pre-payroll", "customer-lookup", "ct-report", "subscriptions", "bonus-system", "data-migration", "admin-activity", "crew-pay-compare", "estimate-accuracy", "photoshoot",
+  "area-plan", "area-review", "truck-economics", "job-pnl", "flat-rate", "fixed-costs", "pre-payroll", "customer-lookup", "ct-report", "subscriptions", "bonus-system", "data-migration", "admin-activity", "crew-pay-compare", "estimate-accuracy", "bad-leads", "photoshoot",
   // Target Map (2026-10-19): Seasonal Planning locked to its map
   "target-map"]);
 /* Pages where the global filter bar MUST STAY VISIBLE, so Hide filters is not offered at all.
@@ -1640,6 +1642,7 @@ const SEARCH_ALIASES = {
   "conversations": "conversations transcripts call recording ringsense what was said customer chat sms text thread talk speech summary",
   "sales-comms": "sales communication analysis call quality coaching rubric checklist what was said discovery deposit close objection talk ratio rep performance ringsense",
   "sales-trackers": "sales trackers communication analysis call quality coaching rubric keyword tracker ai trackers custom tracker inventory review storage discussion price objection competitor mention mentioned source detector heard about us compliance ringsense analysis control panel",
+  "bad-leads": "bad leads dead lead archive spam junk lost leads reasons why wasted ad money cost duplicate invalid out of area",
   "estimate-accuracy": "estimate accuracy sales vs reality estimated vs actual sold real cf cubic feet inventory items time hours act minimum under over estimate bias foreman sold rep accuracy",
   "source-trace": "source trace lineage attribution callrail google local phone match booked from moveboard corrected final source faithful pbix diagnostic audit",
   "target-map": "target map targeting zip codes zips tiers tier 1 2 3 core good normal current mid max plan where to advertise ads google meta download upload market",
@@ -2217,6 +2220,7 @@ const REPORT_LABELS = {
   "sales-comms": "Communication Analysis",
   "sales-trackers": "Sales Trackers",
   "estimate-accuracy": "Estimate Accuracy",
+  "bad-leads": "Bad Leads",
   // Customer Service
   "cleanup": "Calendar Cleanup",
   // Logistics
@@ -2320,7 +2324,7 @@ const ACL_DEPTS = [
   // `things-to-do` used to sit in all nine lists, so every user got the Tech Team group.
   // check_acl_mirror.py fails when a list differs from the group OR from DEPT_REPORTS.
   { id: "company",   label: "Company Overview", icon: "spark",     reports: ["operating-plan", "monthly-report", "ct-report", "seasonal-report", "area-plan", "area-review", "analysis-by-category"] },
-  { id: "sales",     label: "Sales",            icon: "funnel",    reports: ["sales-command", "sales-roster", "sales-of-the-month", "support-of-the-month", "demand-analysis", "conversations", "sales-trackers", "estimate-accuracy"] },
+  { id: "sales",     label: "Sales",            icon: "funnel",    reports: ["sales-command", "sales-roster", "sales-of-the-month", "support-of-the-month", "demand-analysis", "conversations", "sales-trackers", "estimate-accuracy", "bad-leads"] },
   { id: "marketing", label: "Marketing",        icon: "megaphone", reports: ["marketing-overview", "target-map", "partnership-strategy", "source-report", "marketing-roi", "source-trace", "jobs-by-area", "relocation-trends", "organic-search"] },
   // granted on its own, and ALSO by holding Marketing (DEPT_IMPLIES)
   { id: "marketing-automations", label: "Marketing Automations", icon: "clock", reports: ["referral-candidates", "promised-reviews", "birdeye-sends", "photoshoot", "email-automations", "surveys"] },
@@ -2607,6 +2611,7 @@ registerPage({
 <script src="pages/sales-comms.js?v=10"></script>
 <script src="pages/sales-trackers.js?v=15"></script>
 <script src="pages/estimate-accuracy.js?v=12"></script>
+<script src="pages/bad-leads.js?v=1"></script>
 <script src="pages/things-to-do.js?v=5"></script>
 <script src="pages/bugs-requests.js?v=2"></script>
 <script src="pages/budget-planner.js?v=2"></script>
