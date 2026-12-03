@@ -1289,13 +1289,23 @@
     return p ? { t: (p > 0 ? "+" : "−") + Math.abs(p) + "%", up: p > 0 } : null;
   }
   const opChgHtml = (v, prev, mode) => { const c = opChg(v, prev, mode); return c ? ' <span class="asp-chg ' + (c.up ? "asp-chg-up" : "asp-chg-dn") + '">' + c.t + "</span>" : ""; };
+  /* 3 Dec 2026, his words: "i want to highlight kolbaia part here. its from feb 1 mar 1 apr 1": the plan's crews that
+     Kolbaia brings himself (his branch's crews over what it has today; he hires them, the plan finds their jobs), within
+     the bases picked */
+  function opKolNew(m) {
+    const ms = opPlanMonths(), sel = opSel();
+    if (!ms.includes(m)) return 0;
+    const bs = opBases().filter(b => b.branch === "Kolbaia" && (!sel || sel.includes(b.key)));
+    return Math.max(0, Math.round(bs.reduce((t, b) => t + (opCrewsBase(m, b.key).v || 0) - (num(opBaseRow(ms[0], b.key)["Crews Now"]) || 0), 0) * 10) / 10);
+  }
   function ovBars(rows, k, money, need, label, mode) {
     const slot = 48, bw = 26, W = rows.length * slot, top = 30, ch = 64, H = top + ch + 34;
     const vals = rows.map(r => r[k]);
     const idleOf = r => (k === "Crews" && r.Kind === "actual" ? num(r["Crews Idle"]) || 0 : 0);     // ZP-23: idle crews on top
+    const kolOf = r => (k === "Crews" && r.Kind === "plan" ? opKolNew(r.Month) : 0);                 // Kolbaia's own, inside the bar
     const mx = Math.max(1, ...vals.map((v, i) => Math.abs(v || 0) + idleOf(rows[i])), ...(need ? rows.map(r => r["Jobs Need"] || 0) : [0]));
     const first = rows.findIndex(r => r.Kind === "plan");
-    const idleRow = rows.some(r => idleOf(r) > 0) ? 14 : 0;                                   // ZP-23: an "N idle" line under the months
+    const idleRow = rows.some(r => idleOf(r) > 0 || kolOf(r) > 0) ? 14 : 0;                   // an "N idle" / "N Kolbaia" line under the months
     let s = '<svg class="asp-ov-svg" viewBox="0 0 ' + W + " " + (H + idleRow) + '" role="img" aria-label="' + esc(label) + ' by month: actual, then the plan">';
     if (first > 0) s += '<line class="asp-ov-now" x1="' + first * slot + '" x2="' + first * slot + '" y1="2" y2="' + (top + ch) + '"/>';
     rows.forEach((r, i) => {
@@ -1304,6 +1314,9 @@
       const tip = mLong(r.Month) + (r.Kind === "plan" ? " (plan)" : "") + ": " + (v == null ? "—" : (money ? "$" : "") + Math.round(v).toLocaleString("en-US"))
         + (need && r["Jobs Need"] != null ? " of " + int0(r["Jobs Need"]) + " needed" : "");
       if (v != null) s += '<rect class="' + (neg ? "asp-ov-neg" : r.Kind === "plan" ? "asp-ov-p" : "asp-ov-a") + '" x="' + x + '" y="' + y + '" width="' + bw + '" height="' + h + '" rx="3"><title>' + esc(tip) + "</title></rect>";
+      const kol = v != null && !neg ? Math.min(kolOf(r), v) : 0;
+      if (kol) s += '<rect class="asp-ov-kol" x="' + x + '" y="' + y + '" width="' + bw + '" height="' + (kol / mx * ch) + '" rx="3"><title>'
+        + esc(mLong(r.Month) + " (plan): " + Math.round(v) + " crews, " + n1(kol) + " of them Kolbaia's own (he hires them; the plan finds their jobs)") + "</title></rect>";
       const idl = idleOf(r), ih = idl ? idl / mx * ch : 0;
       if (idl) s += '<rect class="asp-ov-idle" x="' + (x + 0.5) + '" y="' + (y - ih) + '" width="' + (bw - 1) + '" height="' + ih + '" rx="3"><title>'
         + esc(mLong(r.Month) + ": " + idl + " idle (under 4 days, still with us), on top of " + Math.round(v) + " working") + "</title></rect>";
@@ -1316,6 +1329,7 @@
       s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 15) + '" text-anchor="middle">' + esc(mShort(r.Month)) + "</text>";
       if (!i || r.Month.slice(5) === "01") s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 30) + '" text-anchor="middle">' + r.Month.slice(0, 4) + "</text>";
       if (idl) s += '<text class="asp-ov-m asp-ov-idn" x="' + (x + bw / 2) + '" y="' + (top + ch + 44) + '" text-anchor="middle">' + idl + " idle</text>";
+      if (kol) s += '<text class="asp-ov-m asp-ov-kbt" x="' + (x + bw / 2) + '" y="' + (top + ch + 44) + '" text-anchor="middle">' + n1(kol) + " Kolb.</text>";
     });
     return s + "</svg>";
   }
@@ -1368,6 +1382,10 @@
       if (k === "Crews" && A.some(r => r["Crews Idle"] != null)) {
         const li = num(A[A.length - 1]["Crews Idle"]) || 0;
         out.push("dashed: idle crews, foremen still with us who got under 4 days (" + int0(li) + " in " + mShort(A[A.length - 1].Month) + ", " + n1(tot(A, "Crews Idle") / A.length) + " a month)");
+      }
+      if (k === "Crews" && P.length) {               // Kolbaia's own new crews: when each comes
+        const steps = P.map((r, i) => [r.Month, opKolNew(r.Month) - (i ? opKolNew(P[i - 1].Month) : 0)]).filter(x => x[1] > 0.01);
+        if (steps.length) out.push("orange: Kolbaia's own crews, " + steps.map(([m, d]) => "+" + n1(d) + " " + mShort(m)).join(", ") + " (he hires them; the plan finds their jobs)");
       }
       if (P.length) out.push("plan " + int0(P[0][k]) + " → " + int0(Math.max(...P.map(r => r[k] || 0))));
       return out.join(" · ");
@@ -1424,7 +1442,8 @@
     const A = rows.filter(r => r.Kind === "actual"), P = rows.filter(r => r.Kind === "plan");
     const keys = '<div class="asp-ov-keys">' + (A.length ? '<span><i class="asp-ov-ka"></i>Actual, ' + esc(ovSpan(A.map(r => r.Month))) + "</span>" : "")
       + (P.length ? '<span><i class="asp-ov-kp"></i>Plan, ' + esc(mLong(P[0].Month)) + " – " + esc(mLong(P[P.length - 1].Month)) + "</span>" : "")
-      + '<span><i class="asp-ov-kn"></i>Jobs your crews need</span></div>';
+      + '<span><i class="asp-ov-kn"></i>Jobs your crews need</span>'
+      + (opKolNew(OP_SEASON_FROM) > 0 ? '<span><i class="asp-ov-kk"></i>Kolbaia\'s own crews (he hires them; the plan finds their jobs)</span>' : "") + "</div>";
     const body = OV_ROWS.filter(o => !sel || (o.k !== "Sales" && !o.q)).map(o => '<section class="asp-ov-row"><div class="asp-ov-h"><b>' + esc(o.t) + "</b><span>" + esc(ovSummary(o, rows)) + "</span></div>"
       + ovBars(rows, o.k, o.money, o.need, o.t, o.stock ? "abs" : "pct") + (o.est ? estHtml(rows) : "") + "</section>").join("");
     const who = sel ? listAnd(opBases().filter(b => sel.includes(b.key)).map(b => b.name)) : "";
@@ -2367,6 +2386,8 @@
       ".asp-ov-c{font-size:12px;font-weight:700}",
       ".asp-ov-idle{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 2}",
       ".asp-ov-idn{font-style:italic}",
+      ".asp-ov-kol{fill:#e8762b}",
+      ".asp-ov-m.asp-ov-kbt{fill:#e8762b;font-weight:700}",
       ".asp-map{height:440px;border-radius:12px;overflow:hidden;margin:6px 0;border:1px solid var(--line-2)}",
       ".asp-map-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}",
       ".asp-dp.asp-mx-t{table-layout:auto}",
@@ -2406,6 +2427,7 @@
       ".asp-ov-ka{background:var(--blue)}",
       ".asp-ov-kp{background:var(--blue);opacity:.38}",
       ".asp-ov-kn{background:var(--neg);height:3px!important;width:16px!important}",
+      ".asp-ov-kk{background:#e8762b}",
       ".asp-ov-row{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:10px 14px 2px;margin:8px 0;min-width:0}",
       ".asp-ov-h{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}",
       ".asp-ov-h b{font-size:15px;color:var(--ink)}",
