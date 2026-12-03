@@ -1335,8 +1335,12 @@
   }
   /* ZP-27 (3 Dec 2026), his words: "for the qualified leads - in the same view i need to see it in SMALL MULTIPLES splitting
      the qualified leads into 4 buckets by estimate ... followed by booking rates we have in those buckets and finally the jobs
-     that we have in those buckets - which connects to total jobs": one column a bucket, three small charts down each */
+     that we have in those buckets - which connects to total jobs". Redrawn the same day after his "looks awful and
+     invinsible": a row per measure (qualified leads, booking rate, jobs) and a column per estimate group, every chart in a
+     row on one scale so the groups compare by height; the headline number above each chart, taller bars, the plan's bars
+     visible, a month axis, the value on hover. */
   const OV_EST = ["0–800", "800–1,500", "1,500–3,000", "3,000+", "No estimate"];
+  const OV_EST_SAY = { "0–800": "$0–800", "800–1,500": "$800–1,500", "1,500–3,000": "$1,500–3,000", "3,000+": "$3,000+", "No estimate": "No estimate" };
   function estHtml(rows) {
     const ms = rows.map(r => r.Month), kind = {};
     rows.forEach(r => { kind[r.Month] = r.Kind; });
@@ -1344,31 +1348,52 @@
     S.op.over.filter(r => r.Pool === "All" && String(r.Platform || "").startsWith("Estimate ")).forEach(r => { by[r.Platform.slice(9) + "|" + r.Month] = r; });
     if (!Object.keys(by).length) return "";
     const val = (b, m, k) => { const r = by[b + "|" + m]; if (!r) return null; if (k === "rate") return num(r.Leads) ? num(r.Booked) / num(r.Leads) : null; return num(r[k]); };
-    const mini = (b, k) => {
-      const vs = ms.map(m => val(b, m, k)), mx = Math.max(...OV_EST.flatMap(x => ms.map(m => val(x, m, k) || 0)), k === "rate" ? 0.01 : 1);
-      const slot = 9, bw = 6, W = ms.length * slot, H = 46;
-      let s = '<svg class="asp-est-svg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(b + ", " + (k === "rate" ? "booking rate" : k === "Leads" ? "qualified leads" : "jobs") + ", by month") + '">';
-      const f = ms.findIndex(m => kind[m] === "plan");
-      if (f > 0) s += '<line class="asp-ov-now" x1="' + f * slot + '" x2="' + f * slot + '" y1="0" y2="' + H + '"/>';      // the plan starts here
-      vs.forEach((v, i) => {
-        if (v == null) return;
-        const h = Math.max(1, v / mx * (H - 4)), x = i * slot + (slot - bw) / 2;
-        s += '<rect class="' + (kind[ms[i]] === "plan" ? "asp-ov-p" : "asp-ov-a") + '" x="' + x + '" y="' + (H - h) + '" width="' + bw + '" height="' + h + '" rx="1"><title>'
-          + esc(mLong(ms[i]) + (kind[ms[i]] === "plan" ? " (plan)" : "") + ": " + (k === "rate" ? Math.round(v * 100) + "%" : Math.round(v).toLocaleString("en-US"))) + "</title></rect>";
-      });
-      return s + "</svg>";
-    };
     const sum = (b, k, plan) => ms.filter(m => (kind[m] === "plan") === plan).reduce((t, m) => t + (val(b, m, k) || 0), 0);
-    const rate = (b, plan) => { const q = sum(b, "Leads", plan), bk = sum(b, "Booked", plan); return q ? Math.round(bk / q * 100) + "%" : "—"; };
+    const rateOf = (b, plan) => { const q = sum(b, "Leads", plan); return q ? sum(b, "Booked", plan) / q : null; };
+    const pct = v => (v == null ? "—" : Math.round(v * 100) + "%");
     const totJobs = plan => OV_EST.reduce((t, b) => t + sum(b, "Jobs", plan), 0);
-    const col = b => '<div class="asp-est-col"><b>' + esc(b) + "</b>"
-      + '<div class="asp-est-k">Qualified leads <span>2026 ' + int0(sum(b, "Leads", false)) + " · plan " + int0(sum(b, "Leads", true)) + "</span></div>" + mini(b, "Leads")
-      + '<div class="asp-est-k">Booking rate <span>2026 ' + rate(b, false) + " · plan " + rate(b, true) + "</span></div>" + mini(b, "rate")
-      + '<div class="asp-est-k">Jobs <span>2026 ' + int0(sum(b, "Jobs", false)) + " · plan " + int0(sum(b, "Jobs", true)) + "</span></div>" + mini(b, "Jobs") + "</div>";
-    return '<div class="asp-est"><div class="asp-est-h">The qualified leads by estimate: each group\'s leads and booking rate (by the month the lead came in), then its jobs '
-      + "(by the month of the move), which add up to the jobs: " + int0(totJobs(false)) + " in 2026 so far, " + int0(totJobs(true)) + " in the plan. "
-      + "No estimate: leads without a quote (they don't book) and jobs with no lead behind them.</div>"
-      + '<div class="asp-est-grid">' + OV_EST.map(col).join("") + "</div></div>";
+    const tj = { a: totJobs(false), p: totJobs(true) };
+    const f = ms.findIndex(m => kind[m] === "plan"), slot = 10, bw = 7, W = ms.length * slot, H = 80;
+    const axis = '<div class="asp-est-ax"><span style="left:0">' + esc(mShort(ms[0]) + " ’" + ms[0].slice(2, 4)) + "</span>"
+      + (f > 0 ? '<span style="left:' + (f / ms.length * 100).toFixed(1) + '%">' + esc(mShort(ms[f])) + "</span>" : "")
+      + '<span style="right:0">' + esc(mShort(ms[ms.length - 1]) + " ’" + ms[ms.length - 1].slice(2, 4)) + "</span></div>";
+    const chart = (b, k, mx) => {
+      let s = '<svg class="asp-est-svg" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="'
+        + esc(OV_EST_SAY[b] + ", " + (k === "rate" ? "booking rate" : k === "Leads" ? "qualified leads" : "jobs") + ", by month") + '">';
+      if (f > 0) s += '<line class="asp-est-now" x1="' + f * slot + '" x2="' + f * slot + '" y1="0" y2="' + H + '"/>';
+      ms.forEach((m, i) => {
+        const v = val(b, m, k), plan = kind[m] === "plan";
+        const tip = mLong(m) + (plan ? " (plan)" : "") + ": " + (v == null ? "—" : k === "rate" ? Math.round(v * 100) + "%" : Math.round(v).toLocaleString("en-US"));
+        if (v != null && v > 0) {
+          const h = Math.max(1.5, v / mx * (H - 2));
+          s += '<rect class="' + (plan ? "asp-est-p" : "asp-est-a") + '" x="' + (i * slot + (slot - bw) / 2) + '" y="' + (H - h) + '" width="' + bw + '" height="' + h + '"/>';
+        }
+        s += '<rect class="asp-est-hit" x="' + i * slot + '" y="0" width="' + slot + '" height="' + H + '"><title>' + esc(tip) + "</title></rect>";
+      });
+      return s + '<line class="asp-est-base" x1="0" x2="' + W + '" y1="' + H + '" y2="' + H + '"/></svg>' + axis;
+    };
+    const ROWS = [
+      { k: "Leads", t: "Qualified leads", sub: "by the month the lead came in",
+        top: b => "<b>" + int0(sum(b, "Leads", false)) + "</b><span>2026 · plan " + int0(sum(b, "Leads", true)) + "</span>" },
+      { k: "rate", t: "Booking rate", sub: "booked ÷ qualified, by the lead's month",
+        top: b => "<b>" + pct(rateOf(b, false)) + "</b><span>2026 · plan " + pct(rateOf(b, true)) + "</span>" },
+      { k: "Jobs", t: "Jobs", sub: "by the month of the move; the five add up to all jobs",
+        top: b => { const a = sum(b, "Jobs", false), p = sum(b, "Jobs", true);
+          return "<b>" + int0(a) + "</b><span>" + (tj.a ? Math.round(a / tj.a * 100) + "% of 2026's" : "2026") + " · plan " + int0(p) + (tj.p ? " (" + Math.round(p / tj.p * 100) + "%)" : "") + "</span>"; } },
+    ];
+    const mxOf = k => Math.max(k === "rate" ? 0.01 : 1, ...OV_EST.flatMap(b => ms.map(m => val(b, m, k) || 0)));
+    const head = '<div></div>' + OV_EST.map(b => '<div class="asp-est-ch">' + esc(OV_EST_SAY[b]) + "<small>" + (b === "No estimate" ? "no quote, or no lead" : "estimate") + "</small></div>").join("");
+    const body = ROWS.map(o => {
+      const mx = mxOf(o.k);
+      return '<div class="asp-est-rl">' + esc(o.t) + "<small>" + esc(o.sub) + "</small></div>"
+        + OV_EST.map(b => '<div class="asp-est-c"><div class="asp-est-n">' + o.top(b) + "</div>"
+          + (o.k === "rate" && b === "No estimate" ? '<div class="asp-est-none">These leads never book: there is no quote to say yes to.</div>' : chart(b, o.k, mx)) + "</div>").join("");
+    }).join("");
+    return '<div class="asp-est"><div class="asp-est-top"><div class="asp-est-t">Qualified leads by estimate</div>'
+      + '<div class="asp-ov-keys"><span><i class="asp-ov-ka"></i>Actual, 2026</span><span><i class="asp-ov-kp"></i>Plan, from ' + esc(f > 0 ? mLong(ms[f]) : "") + "</span></div></div>"
+      + '<p class="asp-est-h">Each estimate group\'s qualified leads, how many of them book, and the jobs they become. The jobs add up to all jobs: '
+      + int0(tj.a) + " in 2026 so far, " + int0(tj.p) + " in the plan. Each row's charts share one scale, so the groups compare by height; hover a bar for its month.</p>"
+      + '<div class="asp-scroll"><div class="asp-est-g">' + head + body + "</div></div></div>";
   }
   function ovSummary(o, rows) {
     const A = rows.filter(r => r.Kind === "actual"), P = rows.filter(r => r.Kind === "plan");
@@ -1914,7 +1939,7 @@
       + '<span class="asp-faint">Leave a box empty for the default.</span></div>' : "";
     return '<h2 class="asp-h2">Your numbers</h2>'
       + '<p class="asp-lead">The plan runs from these. Type over any month; the plan is rebuilt with it in about a minute. Bold is typed, the rest is the default: '
-      + "your crew ramp, 20–26 jobs a crew, and 9 salespeople now rising to 18 by April. A base's crews hold from the month you type them, with the new crews on top."
+      + "your crew ramp, 17 jobs a crew in December (we start late) and 20–26 after, and 9 salespeople now rising to 18 by April. A base's crews hold from the month you type them, with the new crews on top."
       + (can ? " Click a month's crews to set them by base. Every change is logged." : " Typing opens once the page's inputs are set up." + (S.inputsErr ? " (" + esc(S.inputsErr) + ")" : "")) + "</p>"
       + (S.rebuild ? '<div class="asp-op-rb">' + esc(S.rebuild.say) + "</div>" : "")
       + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-op-t"><thead><tr><th></th>'
@@ -2373,14 +2398,28 @@
       ".asp-bp-or{font-size:12px;color:var(--muted);align-self:center;margin:0 4px}",
       ".asp-hire{color:var(--pos);font-size:12px;font-weight:700;margin-left:3px}",
       ".asp-chg{font-size:12px;font-weight:700;margin-left:3px}",
-      ".asp-est{margin:6px 0 4px}",
-      ".asp-est-h{font-size:12.5px;color:var(--muted);margin:2px 0 8px}",
-      ".asp-est-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}",
-      ".asp-est-col b{font-size:13px;color:var(--ink)}",
-      ".asp-est-k{font-size:12px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}",
-      ".asp-est-k span{color:var(--ink);font-variant-numeric:tabular-nums}",
-      ".asp-est-svg{width:100%;height:46px;display:block}",
-      "@media (max-width:900px){.asp-est-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+      ".asp-est{margin:16px 0 6px;padding-top:14px;border-top:1px solid var(--line-2)}",
+      ".asp-est-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}",
+      ".asp-est-t{font-size:15px;font-weight:800;color:var(--ink)}",
+      ".asp-est-h{font-size:13px;color:var(--muted);margin:4px 0 12px;max-width:120ch;line-height:1.5}",
+      ".asp-est-g{display:grid;grid-template-columns:138px repeat(5,minmax(150px,1fr));gap:16px 18px;min-width:960px;padding-bottom:4px}",
+      ".asp-est-ch{font-size:14.5px;font-weight:800;color:var(--ink);padding-bottom:6px;border-bottom:2px solid var(--brand)}",
+      ".asp-est-ch small{display:block;font-size:12px;font-weight:500;color:var(--muted)}",
+      ".asp-est-rl{font-size:14px;font-weight:800;color:var(--ink);padding-top:4px}",
+      ".asp-est-rl small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:3px;line-height:1.4}",
+      ".asp-est-n{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-variant-numeric:tabular-nums;min-height:24px}",
+      ".asp-est-n b{font-size:19px;color:var(--ink);line-height:1.1}",
+      ".asp-est-n span{font-size:12px;color:var(--muted)}",
+      ".asp-est-svg{display:block;width:100%;height:80px;margin-top:6px;overflow:visible}",
+      ".asp-est-a{fill:var(--blue)}",
+      ".asp-est-p{fill:var(--blue);fill-opacity:.5}",
+      ".asp-est-hit{fill:transparent}",
+      ".asp-est-hit:hover{fill:var(--ink);fill-opacity:.06}",
+      ".asp-est-base{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}",
+      ".asp-est-now{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}",
+      ".asp-est-ax{position:relative;height:16px;margin-top:3px;font-size:12px;color:var(--muted)}",
+      ".asp-est-ax span{position:absolute;top:0;white-space:nowrap}",
+      ".asp-est-none{height:80px;margin-top:6px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 10px;border:1px dashed var(--line-2);border-radius:10px;font-size:12.5px;color:var(--muted)}",
       ".asp-chg-up,.asp-ov-cu{color:var(--pos);fill:var(--pos)}",
       ".asp-chg-dn,.asp-ov-cd{color:var(--neg);fill:var(--neg)}",
       ".asp-ov-c{font-size:12px;font-weight:700}",
