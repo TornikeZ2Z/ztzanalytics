@@ -15,9 +15,10 @@
   if (window.RS && RS.DATASETS && !RS.DATASETS.bad_lead) {
     RS.DATASETS.bad_lead = {
       table: "mart_bad_lead",
-      cols: ["Company", "Job No", "Create Date", "Month", "Bad", "Expired", "Reason", "Reason Group", "Family",
-             "Recorded Family", "Source From Call", "State", "County", "Rep", "Moving Type", "Size of Move",
-             "Called", "Contacted", "Repeat Number", "Lead Cost"],
+      cols: ["Request Joinkey", "Company", "Job No", "Customer", "Customer Key", "Create Date", "Month", "Bad",
+             "Expired", "Status", "Reason", "Reason Group", "Family", "Recorded Family", "Source From Call", "State",
+             "County", "Rep", "Moving Type", "Size of Move", "Quote", "Called", "Contacted", "Out Calls",
+             "Repeat Number", "Lead Cost"],
       dateCols: {}, defaultDate: null,
     };
   }
@@ -32,6 +33,10 @@ registerPage({
   render: function (host) {
     const esc = RSC.esc;
     const S = window.__BL || (window.__BL = { tab: "overview", co: "all", year: "2026", state: "", rep: null });
+    // the lead lists' filters (Leads tab and a salesperson's profile) and the customer being looked at
+    if (!S.f) S.f = { status: "bad", rep: "", fam: "", grp: "", reached: "" };
+    if (S.q == null) S.q = "";
+    if (S.cust === undefined) S.cust = null;
     const D = window.__BLD || (window.__BLD = { rows: null, err: null, loading: false });
 
     const GROUPS = ["Junk lead", "Not a job for us", "We couldn't take it", "Never reached",
@@ -59,13 +64,14 @@ registerPage({
     const pp = v => v == null || !isFinite(v) ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v * 100)) + " pts";
     const css = n => getComputedStyle(document.body).getPropertyValue(n).trim() || "#888";
 
+    // the name as Moveboard has it, as Sales Person Analysis shows it (3 Dec: he looks at people one by one)
     function repName(n) {
-      const s = String(n || "").trim();
+      const s = String(n || "").trim().replace(/\s+/g, " ");
       if (!s) return "Unassigned";
       if (/test|training/i.test(s)) return "Test / training accounts";
-      const p = s.split(/\s+/);
-      return p.length > 1 ? p[0] + " " + p[p.length - 1][0].toUpperCase() + "." : p[0];
+      return s;
     }
+    const personLink = v => '<a href="#" data-person="' + esc(v) + '">' + esc(v) + "</a>";
 
     if (!document.getElementById("bl-style")) {
       const st = document.createElement("style");
@@ -91,6 +97,15 @@ registerPage({
         "table.bl-t td.bl-down{color:var(--brand-d,#5f7c20);font-weight:700}",
         "table.bl-t tr.bl-sub td:first-child{padding-left:28px;color:var(--muted)}",
         ".bl-wrap{overflow:auto;max-height:560px}",
+        ".bl-filters{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end;margin:0 0 12px}",
+        ".bl-fld{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:650}",
+        ".bl-fld .rs-inp{min-width:230px}",
+        ".bl-back{margin:0 0 12px}",
+        ".bl-who{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--muted);margin:2px 0 0}",
+        ".bl-who b{color:var(--ink)}",
+        "table.bl-t td.bl-no{color:var(--red);font-weight:700}",
+        ".bl-more{margin:10px 0 0}",
+        ".bl-dim{color:var(--faint);font-weight:500}",
       ].join("\n");
       document.head.appendChild(st);
     }
@@ -129,11 +144,24 @@ registerPage({
           + (S.year === y ? ' class="on"' : "") + ">" + y + "</button>").join("") + "</div></div>"
         + RSC.tabsHtml([{ id: "overview", label: "Overview" }, { id: "sources", label: "Sources" },
                         { id: "reasons", label: "Reasons" }, { id: "areas", label: "Areas" },
-                        { id: "people", label: "Salespeople" }, { id: "offenders", label: "Worst offenders" }], S.tab)
+                        { id: "people", label: "Salespeople" }, { id: "leads", label: "Leads" },
+                        { id: "offenders", label: "Worst offenders" }], S.tab)
         + '<div id="blBody"></div>';
-      host.querySelectorAll("#blCo button").forEach(b => b.onclick = () => { S.co = b.dataset.co; S.rep = null; draw(); });
-      host.querySelectorAll("#blYr button").forEach(b => b.onclick = () => { S.year = b.dataset.yr; S.rep = null; draw(); });
-      host.querySelectorAll(".rs-utab").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; draw(); });
+      host.querySelectorAll("#blCo button").forEach(b => b.onclick = () => { S.co = b.dataset.co; draw(); });
+      host.querySelectorAll("#blYr button").forEach(b => b.onclick = () => { S.year = b.dataset.yr; draw(); });
+      host.querySelectorAll(".rs-utab").forEach(b => b.onclick = () => {
+        // a tab click goes to the tab's own top: the person or customer being looked at is let go
+        if (b.dataset.tab === "people") S.rep = null;
+        if (b.dataset.tab === "leads") S.cust = null;
+        S.tab = b.dataset.tab; draw();
+      });
+      // a salesperson's name anywhere opens their profile; a customer's opens all their leads
+      host.querySelector("#blBody").addEventListener("click", e => {
+        const p = e.target.closest && e.target.closest("[data-person]");
+        if (p) { e.preventDefault(); S.tab = "people"; S.rep = p.dataset.person; draw(); host.scrollIntoView && host.scrollIntoView(); return; }
+        const c = e.target.closest && e.target.closest("[data-cust]");
+        if (c) { e.preventDefault(); S.tab = "leads"; S.cust = c.dataset.cust; S.f.status = "all"; draw(); host.scrollIntoView && host.scrollIntoView(); }
+      });
     }
 
     function latestDay() {
@@ -144,7 +172,9 @@ registerPage({
     }
 
     function prep(raw) {
-      return raw.map(r => ({
+      const rows = raw.map(r => ({
+        jk: r["Request Joinkey"] || "", cust: String(r["Customer"] || "").trim() || "(no name)", ck: r["Customer Key"] || "",
+        status: r["Status"] || "", quote: num(r["Quote"]), outCalls: num(r["Out Calls"]),
         co: String(r["Company"] || "").toLowerCase().indexOf("tuji") === 0 ? "Tuji" : "Zip",
         job: r["Job No"], d: String(r["Create Date"] || "").slice(0, 10), m: r["Month"],
         bad: +r["Bad"] === 1, exp: +r["Expired"] === 1, reason: r["Reason"] || "(no flag)",
@@ -154,6 +184,10 @@ registerPage({
         called: num(r["Called"]), contacted: num(r["Contacted"]), repeat: +r["Repeat Number"] === 1,
         cost: num(r["Lead Cost"]),
       }));
+      // how many leads each customer (one phone) sent, both years, both companies
+      D.ckN = new Map();
+      rows.forEach(r => D.ckN.set(r.ck, (D.ckN.get(r.ck) || 0) + 1));
+      return rows;
     }
 
     // the selection: this year (company-filtered) and last year up to the same day
@@ -219,7 +253,7 @@ registerPage({
       if (!D.rows) { body.innerHTML = RSC.loadingHtml("Bad Leads", "Reading every lead…"); return; }
       const sel = slice();
       if (!sel.cur.length) { body.innerHTML = RSC.emptyHtml({ title: "No leads in " + S.year, body: "Pick the other year or company." }); return; }
-      ({ overview, sources, reasons, areas, people, offenders })[S.tab](body, sel);
+      ({ overview, sources, reasons, areas, people, leads, offenders })[S.tab](body, sel);
     }
 
     /* ---------------- Overview ---------------- */
@@ -413,35 +447,174 @@ registerPage({
       body.querySelectorAll("tr[data-st]").forEach(tr => tr.onclick = () => { S.state = tr.dataset.st; draw(); });
     }
 
-    /* ---------------- Salespeople ---------------- */
+    /* ---------------- Salespeople: the list, and one person's profile ---------------- */
     function people(body, sel) {
+      if (S.rep) return person(body, sel);
       const T = agg(sel.cur, () => "all")[0];
       const ps = agg(sel.cur, r => r.rep).filter(a => a.n >= 20).sort((a, b) => b.bad - a.bad);
       body.innerHTML = RSC.headlineHtml("Each salesperson's leads and the ones they marked bad. <b>" + fmtN(T.noContact)
           + "</b> bad leads were marked without any two-way contact with the customer.")
-        + '<div class="bl-card"><h3>By salesperson</h3><p class="bl-cs">The lead\'s assigned salesperson, 20 or more leads. Click a row for their bad leads.</p><div class="bl-wrap">'
+        + '<div class="bl-card"><h3>By salesperson</h3><p class="bl-cs">The lead\'s assigned salesperson, 20 or more leads. Click a salesperson for their profile and every lead.</p><div class="bl-wrap">'
         + '<table class="rs-table bl-t"><thead><tr><th>Salesperson</th><th class="num">Leads</th><th class="num">Bad</th><th class="num">Bad share</th><th class="num">vs team</th>'
         + '<th class="num">No reason given</th><th class="num">Never reached</th><th class="num">Never called</th><th class="num">Junk</th><th>Top reason</th></tr></thead><tbody>'
         + ps.map(a => { const vs = a.share - T.share;
-          return '<tr class="click' + (S.rep === a.k ? " bl-sel" : "") + '" data-rep="' + esc(a.k) + '"><td class="strong">' + esc(a.k) + '</td><td class="num">' + fmtN(a.n)
+          return '<tr class="click" data-person="' + esc(a.k) + '"><td class="strong">' + esc(a.k) + '</td><td class="num">' + fmtN(a.n)
             + '</td><td class="num">' + fmtN(a.bad) + '</td><td class="num">' + pct(a.share) + '</td><td class="num ' + (vs > 0.05 ? "bl-up" : vs < -0.05 ? "bl-down" : "") + '">' + pp(vs)
             + '</td><td class="num">' + pct(a.bad ? a.noReason / a.bad : null) + '</td><td class="num">' + fmtN(a.noContact) + '</td><td class="num">' + fmtN(a.notCalled)
             + '</td><td class="num">' + pct(a.bad ? a.junk / a.bad : null) + "</td><td>" + esc(topReason(a) || "—") + "</td></tr>"; }).join("")
-        + "</tbody></table></div></div>"
-        + (S.rep ? repLeads(sel) : "");
-      body.querySelectorAll("tr[data-rep]").forEach(tr => tr.onclick = () => { S.rep = S.rep === tr.dataset.rep ? null : tr.dataset.rep; draw(); });
+        + "</tbody></table></div></div>";
     }
-    function repLeads(sel) {
-      const L = sel.cur.filter(r => r.bad && r.rep === S.rep).sort((a, b) => (a.d < b.d ? 1 : -1));
-      const yn = v => v == null ? "—" : v ? "yes" : "no";
-      return '<div class="bl-card"><h3>' + esc(S.rep) + "'s bad leads (" + fmtN(L.length) + ')</h3><p class="bl-cs">Newest first. The request number opens in Moveboard\'s search.</p><div class="bl-wrap">'
-        + RSC.table([{ key: "job", label: "Request #" }, { key: "d", label: "Came in" }, { key: "fam", label: "Source" },
-          { key: "reason", label: "Reason" }, { key: "called", label: "Called" }, { key: "contacted", label: "Reached" },
-          { key: "repeat", label: "Repeat no." }],
-          L.slice(0, 300).map(r => ({ job: r.job, d: r.d, fam: r.fam, reason: r.reason, called: yn(r.called),
-                                       contacted: yn(r.contacted), repeat: r.repeat ? "yes" : "" })))
+
+    function person(body, sel) {
+      const name = S.rep;
+      const mine = sel.cur.filter(r => r.rep === name);
+      const T = agg(sel.cur, () => "all")[0];
+      const A = agg(mine, () => "all")[0];
+      if (!A) {
+        body.innerHTML = '<button type="button" class="rs-btn bl-back" id="blBack">← All salespeople</button>'
+          + RSC.emptyHtml({ title: name + " has no leads in " + S.year, body: "Pick the other year or company." });
+        body.querySelector("#blBack").onclick = () => { S.rep = null; draw(); };
+        return;
+      }
+      const vs = A.share - T.share;
+      const months = [...new Set(sel.cur.map(r => r.m))].sort();
+      const pm = new Map(agg(mine, r => r.m).map(a => [a.k, a])), tm = new Map(agg(sel.cur, r => r.m).map(a => [a.k, a]));
+      const custs = new Set(mine.filter(r => r.bad).map(r => r.ck)).size;
+      body.innerHTML = '<button type="button" class="rs-btn bl-back" id="blBack">← All salespeople</button>'
+        + RSC.headlineHtml("<b>" + esc(name) + "</b>: " + fmtN(A.n) + " leads in " + S.year + ", <b>" + fmtN(A.bad)
+          + "</b> marked bad (<b>" + pct(A.share) + "</b>, the team " + pct(T.share) + ")."
+          + (A.noContact ? " <b>" + fmtN(A.noContact) + "</b> of them without ever reaching the customer." : ""))
+        + RSC.kpisHtml([
+          { label: "Leads", value: fmtN(A.n), sub: fmtN(custs) + " customers among the bad ones" },
+          { label: "Bad leads", value: fmtN(A.bad), sub: pct(A.share) + " of their leads",
+            delta: { text: pp(vs) + " vs the team", dir: vs > 0 ? "up" : vs < 0 ? "down" : "flat", good: Math.abs(vs) < 0.02 ? null : vs < 0 } },
+          { label: "No reason given", value: pct(A.bad ? A.noReason / A.bad : null), sub: fmtN(A.noReason) + " bad leads; the team " + pct(T.bad ? T.noReason / T.bad : null) },
+          { label: "Marked bad, never reached", value: fmtN(A.noContact), sub: "no two-way contact by phone or text" },
+          { label: "Never called", value: fmtN(A.notCalled), sub: "bad leads with no call from us" },
+          { label: "Left to expire, unmarked", value: fmtN(A.exp), sub: pct(A.n ? A.exp / A.n : null) + " of their leads" },
+        ])
+        + '<div class="rs-grid2"><div class="bl-card"><h3>Why their leads were bad</h3><p class="bl-cs">Their share against the team\'s.</p>'
+        + bars(GROUPS.map(g => ({ k: g, v: A.bad ? (A.grp[g] || 0) / A.bad : 0, tip: GROUP_TIP[g],
+            lab: pct(A.bad ? (A.grp[g] || 0) / A.bad : null) + " · team " + pct(T.bad ? (T.grp[g] || 0) / T.bad : null) })), 1, true)
+        + '</div><div class="bl-card"><h3>Month by month</h3><p class="bl-cs">Their bad share against the team\'s.</p><div class="bl-wrap">'
+        + RSC.table([{ key: "k", label: "Month" }, { key: "n", label: "Leads", align: "num", fmt: fmtN },
+            { key: "bad", label: "Bad", align: "num", fmt: fmtN }, { key: "share", label: "Bad share", align: "num", fmt: pct },
+            { key: "team", label: "Team", align: "num", fmt: pct }],
+            months.filter(m => pm.get(m)).map(m => { const a = pm.get(m), t = tm.get(m);
+              return { k: MONL[+m.slice(5, 7) - 1] + (m === sel.partial ? " (so far)" : ""), n: a.n, bad: a.bad,
+                       share: m === sel.partial ? null : a.share, team: m === sel.partial ? null : t.share }; }))
           .replace('class="tab"', 'class="rs-table bl-t"')
-        + (L.length > 300 ? '<p class="bl-cs">The newest 300 of ' + fmtN(L.length) + ".</p>" : "") + "</div></div>";
+        + '</div></div></div><div class="bl-card"><h3>' + esc(name) + "'s leads</h3>"
+        + '<p class="bl-cs">Click a lead for its full file: the customer, every call and text, the quote and the job. Click a customer for all their leads.</p>'
+        + '<div id="blList"></div></div>';
+      body.querySelector("#blBack").onclick = () => { S.rep = null; draw(); };
+      leadList(body.querySelector("#blList"), mine, { fixedRep: true });
+    }
+
+    /* ---------------- Leads: every lead, one customer's leads ---------------- */
+    function leads(body, sel) {
+      if (S.cust) return customer(body);
+      body.innerHTML = RSC.headlineHtml("Every lead in " + S.year + (S.co !== "all" ? " (" + esc(CO_LABEL[S.co]) + ")" : "")
+          + ", one by one. Pick what to see; click a lead for its full file, a customer for all their leads, a salesperson for their profile.")
+        + '<div class="bl-card"><div id="blList"></div></div>';
+      leadList(body.querySelector("#blList"), sel.cur, {});
+    }
+
+    function customer(body) {
+      const all = D.rows.filter(r => r.ck === S.cust).sort((a, b) => (a.d < b.d ? 1 : -1));
+      const back = '<button type="button" class="rs-btn bl-back" id="blBack">← All leads</button>';
+      if (!all.length) {
+        body.innerHTML = back + RSC.emptyHtml({ title: "This customer is not in the leads any more" });
+      } else {
+        const names = [...new Set(all.map(r => r.cust))];
+        const nBad = all.filter(r => r.bad).length, nExp = all.filter(r => r.exp).length;
+        const nConf = all.filter(r => r.status === "Confirmed").length;
+        const list = xs => [...new Set(xs)].filter(Boolean).join(", ") || "—";
+        body.innerHTML = back
+          + RSC.headlineHtml("<b>" + esc(names[0]) + "</b>" + (names.length > 1 ? " (also as " + esc(names.slice(1, 4).join(", ")) + ")" : "")
+            + ": " + fmtN(all.length) + " lead" + (all.length === 1 ? "" : "s") + " from the same phone since January 2025, <b>"
+            + fmtN(nBad) + "</b> marked bad, " + fmtN(nConf) + " confirmed, " + fmtN(nExp) + " left to expire.")
+          + '<div class="bl-card"><div class="bl-who"><span>First lead <b>' + esc(all[all.length - 1].d) + "</b></span><span>Last lead <b>" + esc(all[0].d)
+          + "</b></span><span>Sources <b>" + esc(list(all.map(r => r.fam))) + "</b></span><span>Salespeople <b>" + esc(list(all.map(r => r.rep)))
+          + "</b></span><span>Company <b>" + esc(list(all.map(r => CO_LABEL[r.co]))) + "</b></span></div></div>"
+          + '<div class="bl-card"><p class="bl-cs">Both years and both companies, newest first. Click a lead for its full file.</p><div id="blList"></div></div>';
+        leadList(body.querySelector("#blList"), all, { noFilters: true });
+      }
+      body.querySelector("#blBack").onclick = () => { S.cust = null; S.f.status = "bad"; draw(); };
+    }
+
+    // the lead list with its filters. Every row opens the portal's one lead file (sales-team.js: any [data-lead] row)
+    function leadList(host, pool, opt) {
+      opt = opt || {};
+      const F = S.f;
+      const STAT = [["bad", "Bad leads"], ["all", "All leads"], ["expired", "Left to expire"], ["confirmed", "Confirmed"],
+                    ["open", "Still open"]];
+      const reps = [...new Set(pool.map(r => r.rep))].sort(), fams = [...new Set(pool.map(r => r.fam))].sort();
+      if (F.rep && reps.indexOf(F.rep) < 0) F.rep = "";
+      if (F.fam && fams.indexOf(F.fam) < 0) F.fam = "";
+      host.innerHTML = (opt.noFilters ? "" : '<div class="bl-filters" id="blFl">'
+          + '<label class="bl-fld"><span>Search</span><input class="rs-inp" id="blQ" type="search" placeholder="Customer name or request #" value="' + esc(S.q) + '"></label>'
+          + "</div>") + '<div id="blLT"></div>';
+      let limit = 300;
+      const keep = r => {
+        if (opt.noFilters) return true;
+        if (F.status === "bad" && !r.bad) return false;
+        if (F.status === "expired" && !r.exp) return false;
+        if (F.status === "confirmed" && r.status !== "Confirmed") return false;
+        if (F.status === "open" && (r.bad || r.exp || r.status === "Confirmed")) return false;
+        if (!opt.fixedRep && F.rep && r.rep !== F.rep) return false;
+        if (F.fam && r.fam !== F.fam) return false;
+        if (F.grp && r.grp !== F.grp) return false;
+        if (F.reached === "no" && r.contacted !== 0) return false;
+        if (F.reached === "yes" && r.contacted !== 1) return false;
+        if (F.reached === "nocall" && r.called !== 0) return false;
+        const q = S.q.trim().toLowerCase();
+        if (q && r.cust.toLowerCase().indexOf(q) < 0 && String(r.job || "").indexOf(q) < 0) return false;
+        return true;
+      };
+      const yn = v => v == null ? '<td class="dim">—</td>' : v ? "<td>yes</td>" : '<td class="bl-no">no</td>';
+      function paint() {
+        const L = pool.filter(keep).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
+        const cost = L.reduce((s, r) => s + (r.cost || 0), 0);
+        host.querySelector("#blLT").innerHTML = '<p class="bl-cs"><b>' + fmtN(L.length) + "</b> lead" + (L.length === 1 ? "" : "s")
+          + (cost ? " · " + money(cost) + " of ad money" : "") + (L.length > limit ? " · the newest " + fmtN(limit) + " shown" : "") + "</p>"
+          + (L.length ? '<div class="bl-wrap"><table class="rs-table bl-t"><thead><tr><th>Request #</th><th>Came in</th><th>Customer</th>' + (opt.fixedRep ? "" : "<th>Salesperson</th>") + '<th>Source</th>'
+          + '<th>Status</th><th>Reason</th><th>Called</th><th>Reached</th><th class="num">Calls out</th><th class="num">Quote</th><th class="num">Ad cost</th></tr></thead><tbody>'
+          + L.slice(0, limit).map(r => {
+            const n = D.ckN.get(r.ck) || 1;
+            return '<tr class="click" data-lead="' + esc(r.jk) + '" title="Open the lead file">'
+              + '<td class="nowrap">' + esc(r.job == null ? "" : r.job) + (r.co === "Tuji" ? ' <span class="bl-dim">Tuji</span>' : "") + "</td>"
+              + '<td class="nowrap">' + esc(r.d) + "</td>"
+              + '<td><a href="#" data-cust="' + esc(r.ck) + '" title="All this customer\'s leads">' + esc(r.cust) + "</a>"
+              + (n > 1 ? ' <span class="bl-dim">· ' + n + " leads</span>" : "") + "</td>"
+              + (opt.fixedRep ? "" : "<td>" + (r.rep === "Unassigned" ? esc(r.rep) : personLink(r.rep)) + "</td>")
+              + "<td>" + esc(r.fam) + (r.fromCall ? ' <span class="bl-dim" title="Taken from what the customer said on the call">☎</span>' : "") + "</td>"
+              + "<td>" + esc(r.status || "—") + "</td><td>" + (r.bad ? esc(r.reason) : '<span class="bl-dim">—</span>') + "</td>"
+              + yn(r.called) + yn(r.contacted)
+              + '<td class="num">' + (r.outCalls == null ? "—" : fmtN(r.outCalls)) + "</td>"
+              + '<td class="num">' + money(r.quote) + '</td><td class="num">' + money(r.cost) + "</td></tr>";
+          }).join("") + "</tbody></table></div>"
+          + (L.length > limit ? '<button type="button" class="rs-btn bl-more" id="blMore">Show ' + fmtN(Math.min(300, L.length - limit)) + " more</button>" : "")
+          : RSC.emptyHtml({ title: "No lead matches", body: "Loosen a filter or clear the search." }));
+        const more = host.querySelector("#blMore");
+        if (more) more.onclick = () => { limit += 300; paint(); };
+      }
+      // the kit's dropdowns (the page standard allows no bare browser dropdown)
+      const fl = host.querySelector("#blFl");
+      const pick = (label, values, k, o) => RSC.localSelect(fl, Object.assign({ label: label, values: values, value: F[k],
+        onChange: v => { F[k] = v; limit = 300; paint(); } }, o || {}));
+      if (fl) {
+        pick("Leads", STAT.map(o => ({ v: o[0], l: o[1] })), "status", { required: true });
+        if (!opt.fixedRep) pick("Salesperson", reps, "rep", { allLabel: "Everyone" });
+        pick("Source", fams, "fam", { allLabel: "Every source" });
+        pick("Reason", GROUPS, "grp", { allLabel: "Every reason" });
+        pick("Contact", [{ v: "no", l: "Never reached" }, { v: "nocall", l: "Never called" }, { v: "yes", l: "Reached" }], "reached",
+             { allLabel: "Any" });
+      }
+      const q = host.querySelector("#blQ");
+      let t = null;
+      if (q) q.oninput = () => { clearTimeout(t); t = setTimeout(() => { S.q = q.value; limit = 300; paint(); }, 200); };
+      paint();
     }
 
     /* ---------------- Worst offenders ---------------- */
@@ -483,15 +656,15 @@ registerPage({
                fam.filter(a => a.repeat).sort((a, b) => b.repeat - a.repeat).slice(0, 6).map(a => ({ k: a.k, rep: a.repeat, pc: a.bad ? a.repeat / a.bad : null })))
         + "</div><div>"
         + card("Marked bad without reaching the customer", "Salespeople with the most bad leads that had no two-way contact by phone or text.",
-               [{ key: "k", label: "Salesperson" }, { key: "nc", label: "Never reached", align: "num", fmt: fmtN },
+               [{ key: "k", label: "Salesperson", fmt: personLink }, { key: "nc", label: "Never reached", align: "num", fmt: fmtN },
                 { key: "pc", label: "Of their bad leads", align: "num", fmt: pct }, { key: "ncall", label: "Never called", align: "num", fmt: fmtN }],
                reps.filter(a => a.noContact).sort((a, b) => b.noContact - a.noContact).slice(0, 6).map(a => ({ k: a.k, nc: a.noContact, pc: a.bad ? a.noContact / a.bad : null, ncall: a.notCalled })))
         + card("Bad leads with no reason", "Salespeople with 30 or more bad leads, by the share they left without a reason.",
-               [{ key: "k", label: "Salesperson" }, { key: "pc", label: "No reason", align: "num", fmt: pct },
+               [{ key: "k", label: "Salesperson", fmt: personLink }, { key: "pc", label: "No reason", align: "num", fmt: pct },
                 { key: "n", label: "Bad leads", align: "num", fmt: fmtN }],
                reps.filter(a => a.bad >= 30).sort((a, b) => b.noReason / b.bad - a.noReason / a.bad).slice(0, 6).map(a => ({ k: a.k, pc: a.noReason / a.bad, n: a.bad })))
         + card("Highest bad share by salesperson", "Salespeople with 100 or more leads.",
-               [{ key: "k", label: "Salesperson" }, { key: "share", label: "Bad share", align: "num", fmt: pct },
+               [{ key: "k", label: "Salesperson", fmt: personLink }, { key: "share", label: "Bad share", align: "num", fmt: pct },
                 { key: "vs", label: "vs team", align: "num", fmt: pp }, { key: "n", label: "Leads", align: "num", fmt: fmtN }],
                reps.filter(a => a.n >= 100).sort((a, b) => b.share - a.share).slice(0, 6).map(a => ({ k: a.k, share: a.share, vs: a.share - T.share, n: a.n })))
         + card("Counties with the highest bad share", "Counties with 50 or more leads.",
