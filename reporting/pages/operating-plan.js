@@ -2460,7 +2460,8 @@
      do and etc", and "hide and remove extra stuff"; "Yes, build it" on the drawing. A tab per department, every one
      reading the bases picked and one month, each opening with what that department does that month. The tab is kept for
      the visit and in the address (#page=operating-plan&tab=marketing). */
-  const OP_TABS = [["overview", "Overview"], ["dispatch", "Dispatch and crews"], ["sales", "Sales"], ["marketing", "Marketing"], ["hr", "HR"], ["finance", "Finance"]];
+  // 4 Dec 2026, his words: "i missed the whole plan in one thing now": the whole plan, every department on one page, first
+  const OP_TABS = [["all", "Whole plan"], ["overview", "Overview"], ["dispatch", "Dispatch and crews"], ["sales", "Sales"], ["marketing", "Marketing"], ["hr", "HR"], ["finance", "Finance"]];
   const OP_TAB_DEPT = { dispatch: ["Operations"], sales: ["Sales"], marketing: ["Marketing"], hr: [], finance: ["Finance", "Price"] };
   function opTab() {
     const ok = k => OP_TABS.some(t => t[0] === k);
@@ -2468,7 +2469,7 @@
     if (ok(h)) return (S.tab = h);                       // a link names its tab (Fable, 3 Dec 2026: the visit's tab won)
     if (ok(S.tab)) return S.tab;
     try { const v = sessionStorage.getItem("gigai.tab"); if (ok(v)) return (S.tab = v); } catch (e) { /* none */ }
-    return (S.tab = "overview");
+    return (S.tab = "all");
   }
   function opMonth() {
     if (OP_MONTHS.includes(S.tabMonth)) return S.tabMonth;
@@ -2554,6 +2555,9 @@
       + "</tbody></table></div></section>";
   }
   function tabBody(tab, m, cur) {
+    if (tab === "all")                                   // every department, in order, on one page
+      return OP_TABS.filter(([k]) => k !== "all").map(([k, t]) => '<section class="asp-all-sec"><h2 class="asp-h2 asp-all-h">' + esc(t) + "</h2>"
+        + tabBody(k, m, cur) + "</section>").join("");
     const parts = deptParts(), has = S.data && S.data.ch.length > 0;
     const fold = (k, title, html) => (html ? '<details class="asp-more asp-op-fold" data-fold="' + k + '"' + (S.folds[k] ? " open" : "") + "><summary>" + title + "</summary>" + html + "</details>" : "");
     const dispNums = () => { const x = opNums(m, opSel()); return numsHtml([
@@ -2829,6 +2833,9 @@
       ".asp-bp-or{font-size:12px;color:var(--muted);align-self:center;margin:0 4px}",
       ".asp-hire{color:var(--pos);font-size:12px;font-weight:700;margin-left:3px}",
       ".asp-muted{color:var(--muted);font-size:12px;font-weight:400}",
+      ".asp-all-sec{margin-top:28px;padding-top:6px;border-top:2px solid var(--line-2)}",
+      ".asp-all-sec:first-child{margin-top:8px;border-top:0}",
+      ".asp-all-h{font-size:19px;margin:10px 0 6px}",
       ".asp-chg{font-size:12px;font-weight:700;margin-left:3px}",
       ".asp-est{margin:16px 0 6px;padding-top:14px;border-top:1px solid var(--line-2)}",
       ".asp-est-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}",
