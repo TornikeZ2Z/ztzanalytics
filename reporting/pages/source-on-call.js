@@ -31,7 +31,7 @@
     + "either of those. “Google” fills only a missing source (Moveboard, Other, none), because people often google "
     + "a name they saw elsewhere. “Online”, “your website” and “saw your truck” are too vague to correct to.</p>"
     + "<p><b>Where the correction shows.</b> Source Analysis, Marketing Overview, Return on Investment, the "
-    + "budget planners and the Operating Plan count the corrected source. Moveboard, Source Trace and the "
+    + "budget planners and GigAI (the operating plan) count the corrected source. Moveboard, Source Trace and the "
     + "Monthly Report still show the recorded one, with what the customer said beside it on Source Trace.</p>"
     + "<p><b>Salesperson</b> is the lead's assigned salesperson. <b>Typed differently</b> counts only leads whose "
     + "source that salesperson typed and the customer clearly contradicted (read by AI): the coaching number. "

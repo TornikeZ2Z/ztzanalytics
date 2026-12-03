@@ -1952,7 +1952,8 @@
   }
 
   function opHead() {
-    return RSC.pageHeadHtml({ title: "Operating Plan", key: "operating-plan", chip: "Dec 2026 → Sep 2027 · updated hourly",
+    // 3 Dec 2026, his words: "I want you to name it GigAI" (the page id stays operating-plan: access is keyed on it)
+    return RSC.pageHeadHtml({ title: "GigAI", key: "operating-plan", chip: "The operating plan · Dec 2026 → Sep 2027 · updated hourly",
       sub: "The crews we plan, the jobs they need, what the plan brings, and each month's steps for crews, sales, ads and price.",
       howTitle: "How it's worked out", how: OP_HOW + HOW });
   }
@@ -2188,11 +2189,11 @@
   const PAGE = {
     id: "operating-plan",
     group: "company",
-    title: "Operating Plan",
+    title: "GigAI",
     async render(host) {
       injectStyle();
       try { S.open = sessionStorage.getItem(LS) || null; } catch (e) { S.open = null; }
-      host.innerHTML = RSC.loadingHtml("Operating Plan", "Reading the plan…");
+      host.innerHTML = RSC.loadingHtml("GigAI", "Reading the plan…");
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
         // (the Operating Plan's tables likewise: the page never blocks before they exist)
@@ -2205,7 +2206,7 @@
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
         await Promise.all([loadReview(), loadInputs()]);
       } catch (e) {
-        RSC.failed(host, { title: "The Operating Plan couldn't load", error: String(e && e.message || e), onRetry: () => this.render(host) });
+        RSC.failed(host, { title: "GigAI couldn't load", error: String(e && e.message || e), onRetry: () => this.render(host) });
         return;
       }
       if (!S.data.ch.length && !S.op.rows.length) {
