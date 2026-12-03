@@ -75,7 +75,7 @@
     "Season Crews", "Jobs Need", "Jobs", "Leads", "Ads", "Profit", "Share", "Demand Share", "Push", "Served By", "Crews Now", "Lat", "Lon"] };
   DS.op_zip = { table: "mart_opplan_zip", cols: ["Zip", "State", "City", "County", "Base", "Tier", "Leads 12m", "Lat", "Lon"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est",
-    "Reviews", "Paid Reviews", "Complaints", "Refunds", "Qualified", "Booked"] };
+    "Reviews", "Paid Reviews", "Complaints", "Refunds", "Qualified", "Booked", "Paid Count", "Crews Idle"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
 
   const DEC = {
@@ -968,11 +968,11 @@
     + "<p><b>Lead provider types</b> (3 December 2026: “google local is pay per lead - thumbtack also, yelp is like put budget and receive "
     + "leads ... the conversion is the same if the resourse is there”, “the only issue is the manpower”, “on off-season, we can turn on that "
     + "shitty lead providers ... and on season we can turn them off”). Pay-per-lead sources (Google Local, Thumbtack, Move Buddha) and "
-    + "budget sources (Yelp, Reddit, Meta) bring leads one for one with the money, at each one's own price a lead and booking rate: "
+    + "budget sources (Reddit, Meta) bring leads one for one with the money, at each one's own price a lead and booking rate: "
     + "Google Local ran $60–90 a lead from $4k to $20k a month in 2025–26. So the plan raises them, cheapest booking first, as far "
     + "as each area's crews need and as far as the salespeople can work (300 leads each: a lead nobody can work books nothing). "
     + "The weak providers (Angi, Thumbtack, Move Buddha and Meta book 2–10% of their leads) run October–April to keep the salespeople "
-    + "busy and are off May–September, when their time belongs to better leads. Google search doubles to $28k a month (his word, 3 December; "
+    + "busy and are off May–September, when their time belongs to better leads. Yelp keeps today's money (ZP-30, his word on 3 December: more budget brings no more leads there). Google search doubles to $28k a month (his word, 3 December; "
     + "its leads mix ads and organic), Angi keeps its flat price while it runs, and postcards are drops to the big houses we target: a February drop like last "
     + "winter's, and the Season 2027 plan's drops from April. The plan puts each month's money where the crews need it; money far "
     + "above what a source has ever spent is the plan's bet, so marketing should raise it in steps and read the leads and bookings "
@@ -1265,6 +1265,7 @@
     { t: "Complaints", k: "Complaints", q: true },
   ];
   const OV_PLAT = ["Google", "Google Local", "Yelp", "Angi", "Post Card", "Meta", "Reddit"];
+  const OP_REVIEW_PRICE = 20;           // his word, 3 Dec 2026: "count 20$ each" (the engine's REVIEW_PRICE)
   const OV_COL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#888780"];
   const ovRowsOf = area => S.op.over.filter(r => r.Pool === area && !r.Platform);
   function ovSpan(ms) {
@@ -1291,9 +1292,11 @@
   function ovBars(rows, k, money, need, label, mode) {
     const slot = 48, bw = 26, W = rows.length * slot, top = 30, ch = 64, H = top + ch + 34;
     const vals = rows.map(r => r[k]);
-    const mx = Math.max(1, ...vals.map(v => Math.abs(v || 0)), ...(need ? rows.map(r => r["Jobs Need"] || 0) : [0]));
+    const idleOf = r => (k === "Crews" && r.Kind === "actual" ? num(r["Crews Idle"]) || 0 : 0);     // ZP-23: idle crews on top
+    const mx = Math.max(1, ...vals.map((v, i) => Math.abs(v || 0) + idleOf(rows[i])), ...(need ? rows.map(r => r["Jobs Need"] || 0) : [0]));
     const first = rows.findIndex(r => r.Kind === "plan");
-    let s = '<svg class="asp-ov-svg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(label) + ' by month: actual, then the plan">';
+    const idleRow = rows.some(r => idleOf(r) > 0) ? 14 : 0;                                   // ZP-23: an "N idle" line under the months
+    let s = '<svg class="asp-ov-svg" viewBox="0 0 ' + W + " " + (H + idleRow) + '" role="img" aria-label="' + esc(label) + ' by month: actual, then the plan">';
     if (first > 0) s += '<line class="asp-ov-now" x1="' + first * slot + '" x2="' + first * slot + '" y1="2" y2="' + (top + ch) + '"/>';
     rows.forEach((r, i) => {
       const v = r[k], x = i * slot + (slot - bw) / 2, neg = v != null && v < 0;
@@ -1301,14 +1304,18 @@
       const tip = mLong(r.Month) + (r.Kind === "plan" ? " (plan)" : "") + ": " + (v == null ? "—" : (money ? "$" : "") + Math.round(v).toLocaleString("en-US"))
         + (need && r["Jobs Need"] != null ? " of " + int0(r["Jobs Need"]) + " needed" : "");
       if (v != null) s += '<rect class="' + (neg ? "asp-ov-neg" : r.Kind === "plan" ? "asp-ov-p" : "asp-ov-a") + '" x="' + x + '" y="' + y + '" width="' + bw + '" height="' + h + '" rx="3"><title>' + esc(tip) + "</title></rect>";
+      const idl = idleOf(r), ih = idl ? idl / mx * ch : 0;
+      if (idl) s += '<rect class="asp-ov-idle" x="' + (x + 0.5) + '" y="' + (y - ih) + '" width="' + (bw - 1) + '" height="' + ih + '" rx="3"><title>'
+        + esc(mLong(r.Month) + ": " + idl + " idle (under 4 days, still with us), on top of " + Math.round(v) + " working") + "</title></rect>";
       if (need && r["Jobs Need"] != null) { const ny = top + ch - r["Jobs Need"] / mx * ch; s += '<line class="asp-ov-need" x1="' + (x - 4) + '" x2="' + (x + bw + 4) + '" y1="' + ny + '" y2="' + ny + '"><title>' + esc(tip) + "</title></line>"; }
       const nyl = need && r["Jobs Need"] != null ? top + ch - r["Jobs Need"] / mx * ch : null;      // a needed mark just above the bar: the number goes over it
-      const ly = (nyl != null && nyl <= y && nyl > y - 18 ? nyl : y) - 5;
+      const ly = (nyl != null && nyl <= y && nyl > y - 18 ? nyl : y - ih) - 5;
       s += '<text class="asp-ov-v" x="' + (x + bw / 2) + '" y="' + ly + '" text-anchor="middle">' + ovLabel(v, money) + "</text>";
       const c = mode && i ? opChg(v, rows[i - 1][k], mode) : null;
       if (c) s += '<text class="asp-ov-c ' + (c.up ? "asp-ov-cu" : "asp-ov-cd") + '" x="' + (x + bw / 2) + '" y="' + (ly - 11) + '" text-anchor="middle">' + c.t + "</text>";
       s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 15) + '" text-anchor="middle">' + esc(mShort(r.Month)) + "</text>";
       if (!i || r.Month.slice(5) === "01") s += '<text class="asp-ov-m" x="' + (x + bw / 2) + '" y="' + (top + ch + 30) + '" text-anchor="middle">' + r.Month.slice(0, 4) + "</text>";
+      if (idl) s += '<text class="asp-ov-m asp-ov-idn" x="' + (x + bw / 2) + '" y="' + (top + ch + 44) + '" text-anchor="middle">' + idl + " idle</text>";
     });
     return s + "</svg>";
   }
@@ -1358,6 +1365,10 @@
     const out = [];
     if (o.stock) {
       if (A.length) out.push(span(A) + ": " + n1(tot(A, k) / A.length) + " on average, " + int0(A[A.length - 1][k]) + " in " + mShort(A[A.length - 1].Month));
+      if (k === "Crews" && A.some(r => r["Crews Idle"] != null)) {
+        const li = num(A[A.length - 1]["Crews Idle"]) || 0;
+        out.push("dashed: idle crews, foremen still with us who got under 4 days (" + int0(li) + " in " + mShort(A[A.length - 1].Month) + ", " + n1(tot(A, "Crews Idle") / A.length) + " a month)");
+      }
       if (P.length) out.push("plan " + int0(P[0][k]) + " → " + int0(Math.max(...P.map(r => r[k] || 0))));
       return out.join(" · ");
     }
@@ -1663,9 +1674,10 @@
     const per = (m, k) => { const r = ovA(m), j = num(r.Jobs); return j ? num(r[k]) / j : null; };
     const pctOf = (m, k) => { const v = per(m, k); return v == null ? "" : ' <span class="asp-faint">' + Math.round(v * 100) + "%</span>"; };
     const qual = S.op.over.some(r => r.Reviews != null || r.Complaints != null) ? sec("Reviews and complaints",
-      "customer reviews and complaints at the last 12 months' rates per job (half the same month last year, half the year); paid reviews at last year's money; projects come later", tbl(
-        row("Customer reviews", m => int0(num(ovA(m).Reviews)) + pctOf(m, "Reviews"))
-        + row("Paid reviews (money)", m => kk(num(ovA(m)["Paid Reviews"])))
+      "customer reviews and complaints at the last 12 months' rates per job (half the same month last year, half the year); paid reviews at last year's money, $" + OP_REVIEW_PRICE + " a review; projects come later", tbl(
+        row("Customer reviews (from our jobs)", m => int0(num(ovA(m).Reviews)) + pctOf(m, "Reviews"))
+        + row("Paid reviews", m => { const n = num(ovA(m)["Paid Count"]); return n == null ? "—" : int0(n) + ' <span class="asp-faint">' + kk(num(ovA(m)["Paid Reviews"])) + "</span>"; })
+        + row("All reviews", m => { const a = num(ovA(m).Reviews), b = num(ovA(m)["Paid Count"]); return a == null && b == null ? "—" : "<b>" + int0((a || 0) + (b || 0)) + "</b>"; })
         + row("Complaints", m => int0(num(ovA(m).Complaints)) + pctOf(m, "Complaints"))
         + row("Money back on complaints", m => kk(num(ovA(m).Refunds))))) : "";
     // price and finance
@@ -1684,7 +1696,7 @@
      matrix"): one table, a source a row and a month a column, switched between money, leads, bookings, booking rate and
      return, each period's month on the right; it replaced the every-source table and the month-by-month money table */
   // each source's type (3 Dec 2026, src/op_plan.py PROVIDER_TYPE and WEAK_FAMS)
-  const OP_TYPE = { "Google Local": "pay per lead", Thumbtack: "pay per lead", "Move Buddha": "pay per lead", Yelp: "budget", Reddit: "budget",
+  const OP_TYPE = { "Google Local": "pay per lead", Thumbtack: "pay per lead", "Move Buddha": "pay per lead", Yelp: "budget, held", Reddit: "budget",
     Meta: "budget", Pinterest: "budget", Google: "budget, held", Angi: "flat price", "Post Card": "drops", BBB: "listing", Birdeye: "listing" };
   const OP_WEAK = { Angi: 1, Thumbtack: 1, "Move Buddha": 1, Meta: 1 };
   const SV_VIEWS = [["money", "Money"], ["leads", "Leads"], ["book", "Bookings"], ["rate", "Booking rate"], ["ret", "Return"]];
@@ -2298,6 +2310,8 @@
       ".asp-chg-up,.asp-ov-cu{color:var(--pos);fill:var(--pos)}",
       ".asp-chg-dn,.asp-ov-cd{color:var(--neg);fill:var(--neg)}",
       ".asp-ov-c{font-size:12px;font-weight:700}",
+      ".asp-ov-idle{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 2}",
+      ".asp-ov-idn{font-style:italic}",
       ".asp-map{height:440px;border-radius:12px;overflow:hidden;margin:6px 0;border:1px solid var(--line-2)}",
       ".asp-map-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}",
       ".asp-dp.asp-mx-t{table-layout:auto}",
