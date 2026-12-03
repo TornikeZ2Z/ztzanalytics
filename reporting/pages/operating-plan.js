@@ -85,6 +85,8 @@
     "Action", "Why", "Target", "Push Zips"] };
   // 4 Dec 2026, "push the stuff and make the numbers like what are we doing": how we close the gap, lever by lever
   DS.op_lev = { table: "mart_opplan_levers", cols: ["Month", "Lever", "Pos", "Label", "Jobs", "Ads", "Jobs Need", "In Plan"] };
+  // 4 Dec 2026, "yes add the december tracker to gigai": this month's bookings day by day, by base
+  DS.op_track = { table: "mart_opplan_track", cols: ["Month", "Day", "Base", "Kind", "Booked"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est",
     "Reviews", "Paid Reviews", "Complaints", "Refunds", "Qualified", "Booked", "Paid Count", "Crews Idle"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
@@ -2580,6 +2582,53 @@
   /* HOW WE CLOSE THE GAP (4 Dec 2026, his words: "the numbers are very low, i need to push the stuff and make the numbers
      like what are we doing"): the plan re-run lever by lever, each line on top of the one before; the first three are the
      plan, the sales lines are the salespeople's targets on top. Every base together. */
+  /* THE MONTH DAY BY DAY (4 Dec 2026, his words: "yes add the december tracker to gigai" and "i dont follow with last
+     years increments"): bookings for this month's moves, booked by each day, against what the crews need (the dashed
+     path: from today to the need along last year's late-booking shape); last year's same month only as a grey line. For
+     the bases picked. */
+  function trackHtml() {
+    const T = (S.op && S.op.track) || [];
+    if (!T.length) return "";
+    const sel = opSel(), m = T[0].Month, keys = sel ? sel : ["All"];
+    const val = (kind, day) => { let t = 0, any = false; keys.forEach(b => { const r = T.find(x => x.Base === b && x.Kind === kind && num(x.Day) === day);
+      if (r) { t += num(r.Booked) || 0; any = true; } }); return any ? t : null; };
+    const days = [...new Set(T.map(r => num(r.Day)))].sort((a, b) => a - b), last = days[days.length - 1];
+    const nowDays = [...new Set(T.filter(r => r.Kind === "now").map(r => num(r.Day)))], today = Math.max(...nowDays);
+    const need = val("need", 0), have = val("now", today), lyEnd = val("ly", last), lyToday = val("ly", today);
+    if (have == null) return "";
+    const left = need != null ? Math.max(0, need - have) : null, rest = Math.max(1, last - today);
+    const lyRest = lyEnd != null && lyToday != null ? lyEnd - lyToday : null;
+    const W = 640, H = 210, pad = 34, top = Math.max(need || 0, lyEnd || 0, have) * 1.1 || 1;
+    const x = d => pad + (W - pad - 8) * d / last, y = v => H - 22 - (H - 34) * v / top;
+    const line = (kind, from, to) => { const pts = []; for (let d = from; d <= to; d++) { const v = val(kind, d); if (v != null) pts.push(x(d).toFixed(1) + "," + y(v).toFixed(1)); } return pts.join(" "); };
+    const hl = (v, cls, label) => v == null ? "" : '<line class="' + cls + '" x1="' + pad + '" x2="' + (W - 8) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/>'
+      + '<text class="asp-tr-lbl" x="' + (pad + 4) + '" y="' + (y(v) - 4).toFixed(1) + '">' + esc(label) + "</text>";
+    const ticks = [0, 1, 8, 15, 22, last].filter((d, i, a) => a.indexOf(d) === i).map(d => '<text class="asp-tr-ax" x="' + x(d).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">'
+      + (d === 0 ? "before" : d) + "</text>").join("");
+    const svg = '<svg class="asp-tr-svg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Bookings for ' + esc(mLong(m)) + ' moves, day by day, against what the crews need">'
+      + hl(need, "asp-tr-need", "The crews need " + int0(need) + " bookings") + hl(lyEnd, "asp-tr-lyl", "Last year's " + mShort(m) + ": " + int0(lyEnd))
+      + '<polyline class="asp-tr-ly" points="' + line("ly", 0, last) + '"/>'
+      + (need != null ? '<polyline class="asp-tr-path" points="' + line("path", today, last) + '"/>' : "")
+      + '<polyline class="asp-tr-now" points="' + line("now", 0, today) + '"/>'
+      + '<circle class="asp-tr-dot" cx="' + x(today).toFixed(1) + '" cy="' + y(have).toFixed(1) + '" r="4"><title>' + esc("Day " + today + ": " + int0(have) + " booked") + "</title></circle>"
+      + ticks + "</svg>";
+    // by base: the bases picked (every base with a need when none is picked)
+    const bs = opBases().filter(b => (!sel || sel.includes(b.key)) && T.some(r => r.Base === b.key));
+    const g = (b, kind, day) => { const r = T.find(x => x.Base === b && x.Kind === kind && num(x.Day) === day); return r ? num(r.Booked) : null; };
+    const brow = b => { const n = g(b.key, "need", 0), h = g(b.key, "now", today) || 0, l = g(b.key, "ly", today), still = n != null ? Math.max(0, n - h) : null;
+      return "<tr><td>" + esc(b.name) + '</td><td class="num">' + (n != null ? int0(n) : "—") + '</td><td class="num"><b>' + int0(h) + '</b></td><td class="num">' + (l != null ? int0(l) : "—")
+        + '</td><td class="num">' + (still != null ? int0(still) : "—") + '</td><td class="num">' + (still != null ? n1(still / rest) : "—") + "</td></tr>"; };
+    const say = need != null
+      ? "<b>" + int0(have) + "</b> booked so far for " + esc(mLong(m)) + " moves; the crews need <b>" + int0(need) + "</b>, so <b>" + int0(left) + "</b> to go: about <b>"
+        + n1(left / rest) + " a day</b> for the rest of the month" + (lyRest != null ? " (last year these days brought " + n1(lyRest / rest) + " a day)" : "") + "."
+      : "<b>" + int0(have) + "</b> booked so far for " + esc(mLong(m)) + " moves.";
+    return '<section class="asp-ov-row asp-tr"><div class="asp-ov-h"><b>' + esc(mLong(m)) + " day by day</b><span>bookings for this month's moves, by the day they were booked, "
+      + "against the crews' need (dashed: the path from today); last year's month in grey; " + (sel ? "the bases picked" : "every base") + "</span></div>"
+      + '<p class="asp-lead">' + say + " A booking now is mostly a move later this month or next; what fills this month is how many of this week's leads book.</p>"
+      + svg + (bs.length ? '<div class="asp-scroll"><table class="asp-t asp-tr-t"><thead><tr><th>Base</th><th class="num">Need</th><th class="num">Booked</th>'
+      + '<th class="num">Last year, same day</th><th class="num">Still to book</th><th class="num">A day</th></tr></thead><tbody>' + bs.map(brow).join("") + "</tbody></table></div>" : "")
+      + "</section>";
+  }
   function leversHtml() {
     const L = (S.op && S.op.lev) || [];
     if (!L.length) return "";
@@ -2624,7 +2673,7 @@
       { t: "Their own area brings", v: "~" + int0(x.brings), s: x.crews ? "~" + n1(x.brings / x.crews) + " a crew" : "" },
       { t: "Short", v: x.short > 0.5 ? int0(x.short) : "covered", bad: x.short > 0.5 }]); };
     if (tab === "dispatch") return todoHtml(tab, m, cur) + dispNums() + baseTableHtml(m) + hireHtml() + standHtml() + fold("target", "The target, month by month", parts.target);
-    if (tab === "sales") return todoHtml(tab, m, cur) + parts.sales + '<section class="asp-ov-row">' + estHtml() + "</section>";
+    if (tab === "sales") return todoHtml(tab, m, cur) + trackHtml() + parts.sales + '<section class="asp-ov-row">' + estHtml() + "</section>";
     if (tab === "marketing") return todoHtml(tab, m, cur) + mktNumsHtml(m) + mapHtml(m) + playbookHtml(m) + newSourcesHtml(m)
       + fold("src", "Every source, month by month", parts.mkt) + fold("platmoney", "Marketing money by platform, 2026 and the plan", ovPlatforms())
       + (has ? fold("goals2", "The monthly marketing review: goals and projects", keyNumbersHtml() + projectsHtml()) : "");
@@ -2632,7 +2681,7 @@
     if (tab === "finance") return todoHtml(tab, m, cur) + parts.fin + parts.qual + parts.price + mxHtml();
     const i = OP_MONTHS.indexOf(m);
     return '<section class="asp-todo asp-todo-ov"><h2>What to do in ' + esc(mLong(m)) + '</h2><div class="asp-pl-cards asp-pl-one">' + monthCard(m, i, cur) + "</div></section>"
-      + leversHtml() + overviewHtml() + splitHtml() + inputsHtml() + fold("months", "Every month's steps, December to September", timelineHtml(cur));
+      + trackHtml() + leversHtml() + overviewHtml() + splitHtml() + inputsHtml() + fold("months", "Every month's steps, December to September", timelineHtml(cur));
   }
   function bindTabs(host) {
     const keep = () => { const y = window.scrollY; paint(host); window.scrollTo(0, y); };
@@ -2685,12 +2734,13 @@
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
         // (the Operating Plan's tables likewise: the page never blocks before they exist)
-        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1, op_bads: 1, op_lev: 1 };
-        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz, opba, oplv] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip", "op_bads", "op_lev"]
+        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1, op_bads: 1, op_lev: 1, op_track: 1 };
+        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz, opba, oplv, optr] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip", "op_bads", "op_lev", "op_track"]
           .map(k => soft[k] ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
         S.op = opPrep(opm, opa, opr, opo, opx, opb, opz, opba);
         S.op.lev = (oplv || []).map(opConv);
+        S.op.track = (optr || []).map(opConv);
         S.opStopC = {};
         S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
@@ -2896,6 +2946,15 @@
       ".asp-all-sec:first-child{margin-top:8px;border-top:0}",
       ".asp-all-h{font-size:19px;margin:10px 0 6px}",
       ".asp-lv td,.asp-lv th{white-space:nowrap}",
+      ".asp-tr-svg{width:100%;max-width:760px;height:auto;display:block;margin:6px 0 10px}",
+      ".asp-tr-now{fill:none;stroke:var(--accent,#2563eb);stroke-width:3}",
+      ".asp-tr-path{fill:none;stroke:var(--accent,#2563eb);stroke-width:2;stroke-dasharray:6 5}",
+      ".asp-tr-ly{fill:none;stroke:var(--muted);stroke-width:2;opacity:.55}",
+      ".asp-tr-need{stroke:var(--neg,#dc2626);stroke-width:1;stroke-dasharray:3 4}",
+      ".asp-tr-lyl{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 4;opacity:.6}",
+      ".asp-tr-lbl{font-size:12px;fill:var(--muted)}",
+      ".asp-tr-ax{font-size:12px;fill:var(--muted)}",
+      ".asp-tr-dot{fill:var(--accent,#2563eb)}",
       ".asp-lv .asp-lv-plan td{background:var(--pos-bg,rgba(16,185,129,.08));font-weight:600}",
       ".asp-lv .asp-lv-goal td{color:var(--muted)}",
       ".asp-lv .asp-lv-need td{border-top:2px solid var(--line-2)}",
