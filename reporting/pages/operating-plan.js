@@ -972,7 +972,7 @@
     + "Google Local ran $60–90 a lead from $4k to $20k a month in 2025–26. So the plan raises them, cheapest booking first, as far "
     + "as each area's crews need and as far as the salespeople can work (300 leads each: a lead nobody can work books nothing). "
     + "The weak providers (Angi, Thumbtack, Move Buddha and Meta book 2–10% of their leads) run October–April to keep the salespeople "
-    + "busy and are off May–September, when their time belongs to better leads. Yelp keeps today's money (ZP-30, his word on 3 December: more budget brings no more leads there). Google search doubles to $28k a month (his word, 3 December; "
+    + "busy and are off May–September, when their time belongs to better leads. Yelp gets last winter's $10.5k a month December–March and today's money after (his words on 3 December: more budget brings no more leads there; this autumn the summer's $16.6k bought no more leads than last winter's $10.5k). Google search doubles to $28k a month (his word, 3 December; "
     + "its leads mix ads and organic), Angi keeps its flat price while it runs, and postcards are drops to the big houses we target: a February drop like last "
     + "winter's, and the Season 2027 plan's drops from April. The plan puts each month's money where the crews need it; money far "
     + "above what a source has ever spent is the plan's bet, so marketing should raise it in steps and read the leads and bookings "
