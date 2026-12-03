@@ -65,7 +65,8 @@
   /* the Operating Plan's marts (src/op_plan.py). The typed crews and floor are NOT a dataset: they come live from /api/_opplan */
   DS.op_month = { table: "mart_opplan_month", cols: ["Month", "Pool", "Crews", "Floor", "Crews Default", "Floor Default", "Pace Rough", "Jobs Need", "Jobs Levers", "Jobs Levers Low", "Jobs Actual",
     "Jobs No Push", "Search Plan", "Search Bookings", "Booked Now", "Booked LY", "Final LY", "Pace", "Book Need", "No Budget", "Angi", "Paid Need", "Desk Rate", "Leads Need", "Leads Have", "Ads", "Ads Now",
-    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY", "Leads Target", "Need Season", "Return Plan", "Return LY", "Return No Google", "Ads No Google", "Jobs Unproven",
+    "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY", "Leads Target", "Need Season", "Return Plan", "Return LY", "Return No Google", "Ads No Google", "Jobs Unproven", "Google Bk", "Google $", "Paid Tested Bk", "Paid Tested $",
+    "Paid Untested Bk", "Paid Untested $", "Free LY", "Google LY", "Google LY $", "Paid LY", "Paid LY $",
     "Bill", "Contribution", "Profit Target", "Profit Levers", "Crews Typed", "Floor Typed", "Update Date"] };
   DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
     "Bookings Plan", "Mult", "Why", "Cap", "Leads Plan", "Billed Plan"] };
@@ -1548,6 +1549,39 @@
     return { v, def, typed: t != null, wait: opReady() && plan != null && v !== plan };
   }
   /* crews and hiring by base: today, each month with the new crews it brings, and the Season 2027 plan */
+  /* WHERE THE BOOKINGS COME FROM (3 Dec 2026), his words: "do we have organic vs paid marketing splits? so i can see better
+     like what are the leads increase, since the organic is something i can assume, no? i mean returned and referrals are
+     free jobs from marketings standpoint". Each plan month's bookings by where they come from, last year's same month
+     under each in grey: free (assumed), Google (mostly organic), paid at money its source has shown, and paid past it
+     (the plan's bet: each doubling costs more a lead). */
+  function splitHtml() {
+    const ms = opPlanMonths();
+    if (!ms.length || opSel() || !ms.some(m => opRow(m, "All")["Paid Tested Bk"] != null)) return "";
+    const r = m => opRow(m, "All"), n = (m, k) => num(r(m)[k]);
+    const ly = t => '<div class="asp-ly">' + t + "</div>";
+    const cell = (main, last, cls) => '<td class="num' + (cls ? " " + cls : "") + '">' + main + (last != null ? ly(last) : "") + "</td>";
+    const bk = v => (v == null ? "—" : "<b>" + int0(v) + "</b>");
+    const bm = (b, s) => (b == null ? "—" : "<b>" + int0(b) + "</b> <small>" + kk(s) + "</small>");
+    const tot = m => (n(m, "No Budget") || 0) + (n(m, "Google Bk") || 0) + (n(m, "Paid Tested Bk") || 0) + (n(m, "Paid Untested Bk") || 0);
+    const totLy = m => (n(m, "Free LY") || 0) + (n(m, "Google LY") || 0) + (n(m, "Paid LY") || 0);
+    const row = (label, f) => "<tr><th>" + label + "</th>" + ms.map(f).join("") + "</tr>";
+    const body = row("Free <small>returned, referrals, AI, website</small>", m => cell(bk(n(m, "No Budget")), "LY " + int0(n(m, "Free LY"))))
+      + row("Google <small>search money; mostly organic</small>", m => cell(bm(n(m, "Google Bk"), n(m, "Google $")), "LY " + int0(n(m, "Google LY")) + " · " + kk(n(m, "Google LY $"))))
+      + row("Paid, at tested money <small>what each source has done</small>", m => cell(bm(n(m, "Paid Tested Bk"), n(m, "Paid Tested $")), "LY " + int0(n(m, "Paid LY")) + " · " + kk(n(m, "Paid LY $"))))
+      + row("Paid, past tested money <small>the bet: dearer each doubling</small>", m => { const b = n(m, "Paid Untested Bk") || 0;
+          return cell(b >= 0.5 ? bm(b, n(m, "Paid Untested $")) : "—", null, b >= 0.5 ? "asp-bet" : ""); })
+      + '<tr class="asp-sv-t"><th>All bookings</th>' + ms.map(m => cell(bk(tot(m)), "LY " + int0(totLy(m)))).join("") + "</tr>"
+      + row("Jobs <small>and what the crews need</small>", m => cell(bk(n(m, "Jobs Levers")) + ' <small>of ' + int0(n(m, "Jobs Need")) + "</small>", "LY " + int0(n(m, "Jobs LY"))));
+    return '<h2 class="asp-h2">Where the bookings come from</h2>'
+      + '<p class="asp-lead">Each month\'s bookings by where they come from, with last year\'s same month in grey. <b>Free</b> (returned customers, '
+      + "referrals, AI, the website) is last year's month plus this year's growth: what we can count on. <b>Google</b>'s bookings follow the season, "
+      + "not its money (its leads are mostly organic). <b>Paid at tested money</b> is what each source has done before, up to twice its best month. "
+      + "<b>Past it</b> is money no source has spent: each doubling costs more a lead (Google Local's price rose from about $60 to $85 as its money "
+      + "grew 4×), so these bookings are the plan's bet until marketing sees them come. Bookings count in the month they are made; "
+      + "their moves land over that month and the next two, so the jobs trail the bookings.</p>"
+      + '<div class="asp-card"><div class="asp-scroll"><table class="asp-t asp-split"><thead><tr><th></th>'
+      + ms.map(m => '<th class="num">' + esc(mShort(m)) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table></div></div>";
+  }
   function hireHtml() {
     const bs = opBases(), ms = opPlanMonths();
     if (!bs.length || !ms.length) return "";
@@ -2173,7 +2207,7 @@
       : '<p class="asp-lead">The Ad Spend Plan\'s numbers aren\'t ready. They are rebuilt with the hourly data run.</p>';
     const cur = op ? opCur() : null;
     host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap)
-      + (op ? verdictHtml(cur) + basePickHtml() + overviewHtml() + hireHtml() + mapHtml() + deptHtml() + mxHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
+      + (op ? verdictHtml(cur) + basePickHtml() + overviewHtml() + splitHtml() + hireHtml() + mapHtml() + deptHtml() + mxHtml() + timelineHtml(cur) + weekHtml() + inputsHtml()
           + '<h2 class="asp-h2">The detail</h2>'
           + fold("stand", "This month by area: where the bookings stand", standHtml())
           + fold("pool", "Every month and area in numbers", opPoolHtml()) + fold("ads", "Ad money per platform and state", opAdsHtml())
@@ -2442,6 +2476,11 @@
       ".asp-ov-c{font-size:12px;font-weight:700}",
       ".asp-ov-idle{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 2}",
       ".asp-ov-idn{font-style:italic}",
+      ".asp-split th small{display:block;font-weight:400;color:var(--muted);font-size:12px;text-transform:none;letter-spacing:0}",
+      ".asp-split td small{color:var(--muted)}",
+      ".asp-ly{color:var(--muted);font-size:12px;margin-top:2px;white-space:nowrap}",
+      ".asp-split td.asp-bet{background:color-mix(in srgb,#e8762b 12%,var(--panel))}",
+      ".asp-split td.asp-bet b{color:#c25e1d}",
       ".asp-ov-kol{fill:#e8762b}",
       ".asp-ov-m.asp-ov-kbt{fill:#e8762b;font-weight:700}",
       ".asp-map{height:440px;border-radius:12px;overflow:hidden;margin:6px 0;border:1px solid var(--line-2)}",
