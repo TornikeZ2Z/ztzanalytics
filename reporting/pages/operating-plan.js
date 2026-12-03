@@ -1751,24 +1751,33 @@
       { t: "Ad money landing there", v: kk(x.ads), s: x.now != null ? "today " + kk(x.now) : "the plan" },
     ]);
   }
+  /* 4 Dec 2026, his words: "can we use in the maps tier 1s and tier 2s and stuff instead of push ... once we setup the map - we
+     cant really change the maps with dont push this and push that - we have separate accounts in states ... each base has its
+     separate account and that account has fixed area ... and that area can be pushed and hold back". So the map shows each
+     base's account area by tier, and push / keep / hold is the step of the base's whole account, its budget. */
+  const OP_TIER_COL = { 1: "#1e3a8a", 2: "#2563eb", 3: "#93c5fd", 4: "#e2e8f0" };
+  const OP_TIER_SAY = { 1: "Tier 1", 2: "Tier 2", 3: "Tier 3", 4: "Tier 4 (outside the account's area)" };
+  const opTier = z => { const t = num(z.Tier); return t >= 1 && t <= 3 ? t : 4; };
   function mapHtml(m) {
     const bs = opBases(), sel = opSel();
     if (!bs.length || !((S.op && S.op.zip) || []).length) return "";
-    const zs = opZips(sel), tally = { push: 0, keep: 0, hold: 0 };
-    let dead = 0;
-    zs.forEach(z => { if (opIsDead(z)) dead++; else tally[opBaseStep(m, z.Base)]++; });
-    const steps = bs.filter(b => !sel || sel.includes(b.key)).map(b => esc(b.name) + " <b>" + esc(OP_PUSH_SAY[opBaseStep(m, b.key)]) + "</b>").join(" · ");
-    const key = (col, t, n) => '<span><i style="background:' + col + '"></i>' + t + " (" + int0(n) + ")</span>";
-    return '<section class="asp-ov-row asp-map-sec"><div class="asp-ov-h"><b>Where to promote in ' + esc(mLong(m)) + "</b><span>every zip of the bases picked, "
-      + "shaded by its base's step: push where the base's own area brings under 85% of what its crews need, keep under 100%, hold above; "
-      + "a stronger colour brought more leads in 12 months</span></div>"
-      + '<div class="asp-ov-keys">' + key(OP_PUSH_COL.push, "Push", tally.push) + key(OP_PUSH_COL.keep, "Keep", tally.keep) + key(OP_PUSH_COL.hold, "Hold", tally.hold)
-      + (dead ? key(OP_DEAD_COL, "Leads but never a booking", dead) : "") + '<span><i class="asp-map-kb"></i>A base</span></div>'
-      + '<div class="asp-faint asp-map-steps">' + steps + "</div>"
+    const zs = opZips(sel), tally = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    zs.forEach(z => { tally[opTier(z)]++; });
+    const steps = bs.filter(b => (!sel || sel.includes(b.key)) && zs.some(z => z.Base === b.key)).map(b => {
+      const st = opBaseStep(m, b.key), by = opBaseRow(m, b.key)["Served By"], nm = (opBases().find(x => x.key === by) || {}).name;
+      return '<span class="asp-map-acc"><i style="background:' + OP_PUSH_COL[st] + '"></i>' + esc(b.name) + ": <b>" + esc(OP_PUSH_SAY[st]) + "</b>"
+        + (by ? " <small>(crews from " + esc(nm || by) + ")</small>" : "") + "</span>";
+    }).join("");
+    const key = t => '<span><i style="background:' + OP_TIER_COL[t] + '"></i>' + esc(OP_TIER_SAY[t]) + " (" + int0(tally[t]) + ")</span>";
+    return '<section class="asp-ov-row asp-map-sec"><div class="asp-ov-h"><b>Each base\'s account area · ' + esc(mLong(m)) + "</b><span>every zip of the bases picked, "
+      + "by tier: an account is set up once on its base's Tier 1–3 area, and each month the plan pushes or holds back the account's budget, not single zips. "
+      + "Push: its crews' areas bring under 85% of what they need; keep: under 100%; hold: above</span></div>"
+      + '<div class="asp-ov-keys">' + key(1) + key(2) + key(3) + key(4) + '<span><i class="asp-map-kb"></i>A base</span></div>'
+      + '<div class="asp-map-steps">' + steps + "</div>"
       + '<div class="asp-map" id="opMap" data-m="' + m + '"><div class="asp-map-wait">Drawing the zip codes…</div></div>'
-      + '<div class="asp-map-foot"><button type="button" class="asp-btn" data-zipdl="1">Download the plan by zip (' + int0(zs.length) + " zips)</button>"
-      + '<span class="asp-faint">Each zip with its step and, per platform, push / on / off (and the postcard drops), its 12 months of leads and bookings, '
-      + "and each platform's plan for " + esc(mLong(m)) + " on top.</span></div></section>";
+      + '<div class="asp-map-foot"><button type="button" class="asp-btn" data-zipdl="1">Download the accounts and their areas (' + int0(zs.length) + " zips)</button>"
+      + '<span class="asp-faint">Each base\'s account: its step and each platform\'s budget for ' + esc(mLong(m)) + ", then every zip of its area with its tier "
+      + "and 12 months of leads and bookings (to set the account's area up once).</span></div></section>";
   }
   /* Leaflet, as the Area Plan's map loads it: one copy for the whole portal (its tags are found by their src) */
   function opLeaflet(cb) {
@@ -1791,8 +1800,8 @@
     const lead = num(z["Leads 12m"]) || 0, bk = num(z["Booked 12m"]);
     const by = opBaseRow(m, z.Base)["Served By"];
     return '<div class="asp-zt"><b>' + esc(z.Zip) + " " + esc(z.City || "") + "</b>, " + esc(z.State || "") + "<br>"
-      + esc(name[z.Base] || z.Base) + (by ? " (worked from " + esc(name[by] || by) + ")" : "") + " · " + (opIsDead(z) ? "leads, never a booking" : esc(OP_PUSH_SAY[opBaseStep(m, z.Base)]))
-      + (z.Tier != null ? " · tier " + int0(num(z.Tier)) : "") + "<br>12 months: " + int0(lead) + " leads" + (bk != null ? ", " + int0(bk) + " booked" + (lead ? " (" + Math.round(bk / lead * 100) + "%)" : "") : "")
+      + esc(name[z.Base] || z.Base) + " account" + (by ? " (crews from " + esc(name[by] || by) + ")" : "") + ": " + esc(OP_PUSH_SAY[opBaseStep(m, z.Base)])
+      + " · " + esc(OP_TIER_SAY[opTier(z)]) + (opIsDead(z) ? " · leads, never a booking" : "") + "<br>12 months: " + int0(lead) + " leads" + (bk != null ? ", " + int0(bk) + " booked" + (lead ? " (" + Math.round(bk / lead * 100) + "%)" : "") : "")
       + (num(z["Leads GL"]) != null ? "<br>Leads/booked: Google Local " + p("Leads GL", "Booked GL") + " · Google " + p("Leads Google", "Booked Google") + " · Yelp "
         + p("Leads Yelp", "Booked Yelp") + " · Angi " + p("Leads Angi", "Booked Angi") + " · Thumbtack " + p("Leads Thumbtack", "Booked Thumbtack") : "") + "</div>";
   }
@@ -1817,9 +1826,8 @@
     states.forEach(st => ((S.zipGeo[st] || {}).features || []).forEach(f => { if (f.properties && byZ.has(f.properties.z)) feats.push(f); }));
     const layer = L.geoJSON({ type: "FeatureCollection", features: feats }, {
       style: f => {
-        const z = byZ.get(f.properties.z), dead = opIsDead(z), col = dead ? OP_DEAD_COL : OP_PUSH_COL[opBaseStep(m, z.Base)];
-        const k = Math.sqrt(Math.min(1, (num(z["Leads 12m"]) || 0) / top));
-        return { color: "#ffffff", weight: 0.6, opacity: 0.9, fillColor: col, fillOpacity: dead ? 0.45 : 0.18 + 0.62 * k };
+        const z = byZ.get(f.properties.z), t = opTier(z);
+        return { color: "#ffffff", weight: 0.6, opacity: 0.9, fillColor: OP_TIER_COL[t], fillOpacity: t === 4 ? 0.55 : 0.78 };
       },
       onEachFeature: (f, l) => {
         l.bindTooltip(zipTip(byZ.get(f.properties.z), m, name), { sticky: true, direction: "top", opacity: 0.96 });
@@ -1843,7 +1851,7 @@
       o.books += num(x["Bookings Plan"]) || 0; o.jobs += num(x["Jobs Plan"]) || 0; o.zips += num(x["Push Zips"]) || 0;
       const a = String(x.Action || "hold"); o.acts[a] = (o.acts[a] || 0) + Math.max(num(x["Spend Now"]) || 0, num(x["Spend Plan"]) || 0, 1); o.byBase[x.Base] = a;
       if ((num(x["Spend Plan"]) || 0) > o.whyS) { o.whyS = num(x["Spend Plan"]) || 0; o.why = x.Why || ""; }
-      if ((a === "raise" || a === "test") && (num(x["Push Zips"]) || 0) > 0) o.raised.push(x.Base);
+      if ((a === "raise" || a === "test") && opBaseStep(m, x.Base) === "push") o.raised.push(x.Base);
     });
     // the platform's step is the one most of its money takes (ties: the rank); one under $500 either way is left out.
     // A state whose money stops (Google Local in MD) is named as a stop, not read as a cut at its bases (Fable, 3 Dec 2026)
@@ -1854,7 +1862,7 @@
       const stopNow = ((S.op && S.op.ads) || []).filter(a => a.Month === m && a.Platform === o.p && stops.includes(String(a.State))).reduce((t, a) => t + (num(a["Spend Now"]) || 0), 0);
       let act = main(o);
       if (stops.length && act === "cut" && Math.abs(o.plan - (o.now - stopNow)) <= 0.05 * Math.max(o.plan, 1)) act = "hold";
-      return Object.assign(o, { act, stops, zips: zs.filter(z => opZipAct(z, m, o.p) === "push").length });
+      return Object.assign(o, { act, stops });
     })
       .sort((a, b) => (OP_PLAYS.indexOf(a.p) < 0 ? 99 : OP_PLAYS.indexOf(a.p)) - (OP_PLAYS.indexOf(b.p) < 0 ? 99 : OP_PLAYS.indexOf(b.p)) || b.plan - a.plan);
   }
@@ -1875,8 +1883,8 @@
     const dead = zs.filter(z => opIsDead(z) && (!col || (num(z["Leads " + col]) || 0) > 0)).length;
     const wk = v => money(v / 4.33);
     const where = o.raised.length ? " in " + listAnd([...new Set(o.raised)].map(b => name[b] || b)) : "";
-    const zipTxt = o.zips ? "the " + int0(o.zips) + " push zips" + where : "the zips of the bases picked";
-    const dropTxt = dead ? " Drop the " + int0(dead) + " zips that brought leads and never a booking." : "";
+    const zipTxt = o.raised.length ? "the accounts" + where : "the accounts of the bases picked";
+    const dropTxt = dead && OP_ZIPLIST.has(o.p) ? " When the account's zip list is next set up, leave out the " + int0(dead) + " zips that brought leads and never a booking." : "";
     const mv = o.plan > o.now * 1.02 ? kk(o.now) + " → " + kk(o.plan) + " a month" : o.plan < o.now * 0.98 ? "down to " + kk(o.plan) + " a month (from " + kk(o.now) + ")" : kk(o.plan) + " a month";
     if (o.act === "off") return "Off this month: its leads book rarely and the salespeople's time goes to better ones." + (o.now > 50 ? " Pause it (" + kk(o.now) + " a month today)." : "");
     if (o.act === "stop") return "Stop it: no bookings for the money (" + kk(o.now) + " a month today).";
@@ -1898,8 +1906,8 @@
       case "Thumbtack":
         return (o.act === "raise" ? "Raise the weekly budget to about " + wk(o.plan) + " (" + mv + ")" : "Keep about " + wk(o.plan) + " a week") + "; zips: " + zipTxt + " on." + dropTxt;
       case "Post Card": {
-        const mail = zs.filter(z => opZipAct(z, m, "Post Card") === "mail").length;
-        return o.plan > 50 ? "Mail the big houses in " + (mail ? int0(mail) + " push zips (tier 1–2)" : "the push zips") + ", about " + kk(o.plan) + ", a month ahead of the moves." : "No mailing this month.";
+        return o.plan > 50 ? "Mail the big houses in the Tier 1–2 areas of " + zipTxt.replace(/^the accounts( in)? ?/, "") + (o.raised.length ? "" : "the bases picked")
+          + ", about " + kk(o.plan) + ", a month ahead of the moves." : "No mailing this month.";
       }
       default:
         // a platform aimed by state or metro area is named by its bases, not by zips (Fable, 3 Dec 2026)
@@ -1911,7 +1919,7 @@
      own history, so each is a test from January with a budget and an assumed cost per booking from the nearest source we
      know; on the lever table they sit on the path to the need, not in the plan's totals. */
   const OP_NEW = [
-    ["Microsoft Ads (Bing search)", 12000, 800, "Google search", "Import the Google search campaigns into Microsoft Ads, same mover keywords and push zips; read the cost per booking after 4 weeks."],
+    ["Microsoft Ads (Bing search)", 12000, 800, "Google search", "Import the Google search campaigns into Microsoft Ads, same mover keywords on each base account's area; read the cost per booking after 4 weeks."],
     ["Moving lead marketplaces (3 tests)", 15000, 700, "Thumbtack and Move Buddha", "Open pay-per-lead accounts on three moving marketplaces ($5k a month each), zips of the short bases only; keep the two that book under $1,000."],
     ["Paid referrals: realtors and property managers", 2500, 150, "Recommended", "Pay $150 for each booked job a realtor or property manager sends; start with the agents near Tinton Falls, Oakland and New Haven."],
   ];
@@ -1935,14 +1943,14 @@
     const pillA = a => { const x = OP_ACT[a] || OP_ACT.hold; return '<span class="rs-pill ' + x[1] + '">' + x[0] + "</span>"; };
     const body = rows.map(o => "<tr><td><b>" + esc(platName(o.p)) + '</b><div class="asp-pb-how">' + esc(o.target || OP_TARGET[o.p] || "Check in the account") + "</div></td>"
       + "<td>" + pillA(o.act) + '</td><td class="num">' + kk(o.now) + '</td><td class="num"><b>' + kk(o.plan) + '</b></td><td class="num">' + int0(o.leads)
-      + '</td><td class="num">' + n1(o.books) + '</td><td class="num">' + (o.zips ? int0(o.zips) : "—") + '</td><td class="asp-pb-do">' + esc(playDo(o, m)) + "</td></tr>").join("");
+      + '</td><td class="num">' + n1(o.books) + '</td><td class="asp-pb-do">' + esc(playDo(o, m)) + "</td></tr>").join("");
     const tot = k => rows.reduce((t, o) => t + o[k], 0);
     return '<section class="asp-ov-row"><div class="asp-ov-h"><b>Playbook by platform · ' + esc(mLong(m)) + "</b><span>for the bases picked: how each platform is aimed, "
       + "its money today and in the plan, what it brings, and what the marketing manager does; a recommendation, nothing here changes an ad account</span></div>"
       + '<div class="asp-scroll"><table class="asp-t asp-pb"><thead><tr><th>Platform and how it targets</th><th>Step</th><th class="num">Today</th><th class="num">Plan</th>'
-      + '<th class="num">Leads</th><th class="num">Bookings</th><th class="num">Push zips</th><th>What to do this month</th></tr></thead><tbody>' + body
+      + '<th class="num">Leads</th><th class="num">Bookings</th><th>What to do this month</th></tr></thead><tbody>' + body
       + '</tbody><tfoot><tr><td colspan="2">All platforms</td><td class="num">' + kk(tot("now")) + '</td><td class="num">' + kk(tot("plan")) + '</td><td class="num">'
-      + int0(tot("leads")) + '</td><td class="num">' + n1(tot("books")) + "</td><td></td><td></td></tr></tfoot></table></div></section>";
+      + int0(tot("leads")) + '</td><td class="num">' + n1(tot("books")) + "</td><td></td></tr></tfoot></table></div></section>";
   }
   function zipCsv() {
     const sel = opSel(), box = document.querySelector("#opMap"), m = (box && box.getAttribute("data-m")) || opMonth();
@@ -1950,24 +1958,28 @@
     const name = {};
     opBases().forEach(b => { name[b.key] = b.name; });
     const who = sel ? sel.map(k => name[k] || k).join(", ") : "all bases";
-    const lines = [[ "GigAI plan by zip", mLong(m), who ].map(q).join(","), ""];
-    lines.push(["Platform", "How it targets", "Step", "Money today", "Money in the plan", "Leads", "Bookings", "Push zips", "What to do"].map(q).join(","));
-    playRows(m).forEach(o => lines.push([platName(o.p), o.target || OP_TARGET[o.p] || "", (OP_ACT[o.act] || OP_ACT.hold)[0], Math.round(o.now), Math.round(o.plan),
-      Math.round(o.leads), Math.round(o.books * 10) / 10, o.zips, playDo(o, m)].map(q).join(",")));
+    const plats = ["Google Local", "Google", "Yelp", "Angi", "Thumbtack", "Reddit", "Move Buddha", "Post Card"];
+    const lines = [["GigAI accounts and their areas", mLong(m), who].map(q).join(","), ""];
+    // the accounts: one per base, its step and each platform's budget (today → the plan)
+    lines.push(["Base account", "Crews from", "Step", "Tier 1 zips", "Tier 2 zips", "Tier 3 zips"].concat(plats.map(p => platName(p) + ": today → plan")).map(q).join(","));
+    const zs = opZips(sel);
+    opBases().filter(b => (!sel || sel.includes(b.key)) && zs.some(z => z.Base === b.key)).forEach(b => {
+      const by = opBaseRow(m, b.key)["Served By"], mine = zs.filter(z => z.Base === b.key), cnt = t => mine.filter(z => opTier(z) === t).length;
+      const bud = p => { const x = opBads(m, [b.key]).find(r => r.Platform === p); return x ? kk(num(x["Spend Now"]) || 0) + " → " + kk(num(x["Spend Plan"]) || 0) : ""; };
+      lines.push([b.name, by ? name[by] || by : "", OP_PUSH_SAY[opBaseStep(m, b.key)], cnt(1), cnt(2), cnt(3)].concat(plats.map(bud)).map(q).join(","));
+    });
     lines.push("");
-    const plats = ["Google Local", "Google", "Yelp", "Angi", "Thumbtack"];
-    lines.push(["Zip", "State", "City", "County", "Base", "Worked from", "Step", "Tier", "Leads 12 months", "Booked 12 months"]
-      .concat(plats.map(p => platName(p) + ": action"), plats.map(p => platName(p) + ": leads / booked 12 months"), ["Postcards"]).map(q).join(","));
-    opZips(sel).forEach(z => {
-      const by = opBaseRow(m, z.Base)["Served By"], col = p => OP_ZIPCOL[p];
-      lines.push(['="' + z.Zip + '"', z.State, z.City, z.County, name[z.Base] || z.Base, by ? name[by] || by : "", opIsDead(z) ? "Leads, never a booking" : OP_PUSH_SAY[opBaseStep(m, z.Base)],
-        z.Tier, z["Leads 12m"], z["Booked 12m"]]
-        .concat(plats.map(p => opZipAct(z, m, p)), plats.map(p => (z["Leads " + col(p)] == null ? "" : int0(num(z["Leads " + col(p)])) + " / " + int0(num(z["Booked " + col(p)]) || 0))),
-          [opZipAct(z, m, "Post Card")]).map(q).join(","));
+    lines.push(["How each platform is aimed"].map(q).join(","));
+    plats.forEach(p => lines.push([platName(p), OP_TARGET[p] || "check in the account"].map(q).join(",")));
+    lines.push("");
+    // each account's fixed area: every zip with its tier (set up once)
+    lines.push(["Zip", "State", "City", "County", "Base account", "Tier", "Leads 12 months", "Booked 12 months", "Leads but never a booking"].map(q).join(","));
+    zs.slice().sort((a, b) => String(a.Base).localeCompare(String(b.Base)) || opTier(a) - opTier(b) || String(a.Zip).localeCompare(String(b.Zip))).forEach(z => {
+      lines.push(['="' + z.Zip + '"', z.State, z.City, z.County, name[z.Base] || z.Base, OP_TIER_SAY[opTier(z)], z["Leads 12m"], z["Booked 12m"], opIsDead(z) ? "yes" : ""].map(q).join(","));
     });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
-    a.download = "GigAI plan by zip - " + who + " - " + m + ".csv";
+    a.download = "GigAI accounts and areas - " + who + " - " + m + ".csv";
     document.body.appendChild(a); a.click(); a.remove();
   }
   function bindMap(host) {
@@ -2528,7 +2540,7 @@
       if (searchLine(m, i)) li.push(step("Ads", "ads", searchLine(m, i)));
       adLines(adChanges(m, i)).forEach(t => li.push(step("Ads", "ads", t)));
       const push = bs.filter(b => opBaseStep(m, b.key) === "push" && (opCrewsBase(m, b.key).v || 0) > 0);
-      if (push.length) li.push(step("Ads", "ads", "Push the zips of " + listAnd(push.map(b => b.name)) + ": their own areas bring under 85% of what their crews need"));
+      if (push.length) li.push(step("Ads", "ads", "Push the accounts of " + listAnd(push.map(b => b.name)) + ": their crews' areas bring under 85% of what they need"));
     } else if (tab === "hr" && next) {
       const tot = (mm, br) => bs.filter(b => b.branch === br).reduce((t, b) => t + (opCrewsBase(mm, b.key).v || 0), 0);
       const main = tot(next, "Main") - tot(m, "Main"), kol = tot(next, "Kolbaia") - tot(m, "Kolbaia");
@@ -2946,6 +2958,8 @@
       ".asp-all-sec:first-child{margin-top:8px;border-top:0}",
       ".asp-all-h{font-size:19px;margin:10px 0 6px}",
       ".asp-lv td,.asp-lv th{white-space:nowrap}",
+      ".asp-map-steps{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 8px;font-size:13px}",
+      ".asp-map-acc i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}",
       ".asp-tr-svg{width:100%;max-width:760px;height:auto;display:block;margin:6px 0 10px}",
       ".asp-tr-now{fill:none;stroke:var(--accent,#2563eb);stroke-width:3}",
       ".asp-tr-path{fill:none;stroke:var(--accent,#2563eb);stroke-width:2;stroke-dasharray:6 5}",
