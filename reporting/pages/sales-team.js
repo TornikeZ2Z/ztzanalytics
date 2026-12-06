@@ -1997,7 +1997,7 @@
   };
   const activeFirst = (ctx, reps) => {
     const g = RSC.repGroups(reps, p => spellings(ctx, p.name));
-    return g.active.concat(g.former, g.test);
+    return g.active.concat(g.former, g.staff, g.test);
   };
 
   function repCanonMap(repStats) {
@@ -2494,6 +2494,7 @@
     } else if (!ctx.repSel || !reps.some(p => p.name === ctx.repSel)) ctx.repSel = activeFirst(ctx, reps)[0].name;
     const grp = RSC.repGroups(reps, p => spellings(ctx, p.name));
     const gone = [grp.former.length ? grp.former.length + " former" : "",
+                  grp.staff.length ? grp.staff.length + " not sales reps" : "",
                   grp.test.length ? grp.test.length + " test / system" : ""].filter(Boolean);
 
     /* THE PROFILE CARRIES ITS OWN PICKER (2026-08-12). It used to say "pick anyone with the

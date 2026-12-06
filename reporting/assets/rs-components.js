@@ -275,7 +275,11 @@ window.RSC = (function () {
      with no roster (signed out, an old bridge, the call failed) every name is active and the
      page renders exactly as it did before the roster existed.
 
-     repGroups(list, nameOf)   -> { active, former, test }, each in the list's own order.
+     A third line, "Not sales reps" (his ruling 394, 6 Dec 2026), holds the people the roster
+     marks as not a rep (Tuji's sales, shift managers, someone on leave): never a rep row, still
+     counted in every total.
+
+     repGroups(list, nameOf)   -> { active, former, staff, test }, each in the list's own order.
                                   nameOf returns the name, or an array of one rep's spellings.
      repRows(list, nameOf, row, { id, cols, mid, open })
                                -> the active rows, then `mid`, then each group's line and its
@@ -290,16 +294,17 @@ window.RSC = (function () {
      repaints on a filter change does not slam an opened group shut. */
   const REP_GROUPS = [
     ["former", "Former reps", "switched off on Sales team — still counted in every total"],
+    ["staff", "Not sales reps", "Tuji's sales, shift managers, on leave — still counted in every total"],
     ["test", "Test / system", "test, training and routing accounts"],
   ];
   const REP_OPEN = new Set();
   function repGroups(list, nameOf) {
-    const out = { active: [], former: [], test: [] };
+    const out = { active: [], former: [], staff: [], test: [] };
     const kindOf = (window.RS && RS.repKind) || (() => "");
     (list || []).forEach(x => {
       let k = "";
       for (const n of [].concat(nameOf ? nameOf(x) : x)) { k = kindOf(n); if (k) break; }
-      out[k === "former" || k === "test" ? k : "active"].push(x);
+      out[k === "former" || k === "test" || k === "staff" ? k : "active"].push(x);
     });
     return out;
   }
@@ -325,7 +330,7 @@ window.RSC = (function () {
   function repOptions(values, nameOf) {
     const items = (values || []).map(v => typeof v === "object" ? v : { v: v, l: v });
     const g = repGroups(items, nameOf || (i => i.v));
-    if (!g.former.length && !g.test.length) return values;
+    if (!g.former.length && !g.staff.length && !g.test.length) return values;
     let out = g.active.slice();
     REP_GROUPS.forEach(([k, label]) => { if (g[k].length) out = out.concat([{ div: label }], g[k]); });
     return out;

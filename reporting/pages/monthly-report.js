@@ -2282,7 +2282,7 @@ async function renderMonthly(host, MRCFG) {
       // Reps Ruso switched off leave too, for the same reason (his "Grouped as 'Former reps'",
       // 2026-10-16): the headline is the team average, so no total moves.
       const spBook = segReduce("moveboard", "Assigned", rs => rs, curY, mo)
-        .filter(r => !isBlankKey(r.k) && repKind(r.k) !== "former" && repKind(r.k) !== "test")
+        .filter(r => !isBlankKey(r.k) && repKind(r.k) !== "former" && repKind(r.k) !== "test" && repKind(r.k) !== "staff")
         .map(r => ({ k: r.k, rows: r.rows, qual: qualOf(r.rows), v: RS.bookingRate(r.rows, bookedByAssign[r.k] || []) }))
         .filter(r => r.v != null && r.qual >= MIN_QUAL).sort((a, b) => b.qual - a.qual).slice(0, 12);
       bullet(g, "Booking rate by salesperson", monLbl + " · vs team average", spBook, pct, bk || 0, { noteKind: "how", note: `Reps with at least ${MIN_QUAL} qualified leads this ${perWord}, ordered by volume (max 12). Bars below the lime line are converting under the team average (${pct(bk)}) — coaching targets. Booking rate = jobs booked this ${perWord} (by booked date) ÷ qualified leads created (qualified = leads minus bad leads). A rep below ${MIN_QUAL} qualified leads is hidden rather than shown at a rate their lead base can't support — one lead and one booking would read as 100%. Reps who book jobs WITHOUT Moveboard-assigned leads (e.g. Peter Montanaro) have no lead base at all, so no rate exists for them — they appear in the revenue tables instead.` });
@@ -2366,7 +2366,8 @@ async function renderMonthly(host, MRCFG) {
       // FORMER REPS (Tornike 2026-10-16, "Grouped as 'Former reps'"): a rep Ruso switched off keeps
       // their scorecard row under a collapsed "Former reps" line, and their bar marked "(former)"
       // wherever the headline sums the bars (BLANK_KEYS note above); every headline counts them.
-      const repLab = k => repKind(k) === "former" ? k + " (former)" : repKind(k) === "test" ? k + " (test / system)" : k;
+      const repLab = k => repKind(k) === "former" ? k + " (former)" : repKind(k) === "test" ? k + " (test / system)"
+        : repKind(k) === "staff" ? k + " (not a sales rep)" : k;
       const rowsH = RSC.repRows(reps, r => r.k, (r, a) => `<tr${a}><td>${esc(r.k)}</td>
         <td class="bar"><i style="width:${(r.rev / rmax * 100).toFixed(1)}%"></i><span>${money(r.rev)}</span></td>
         ${td(money(r.op))}${td(r.ref ? money(r.ref) : "—", r.ref ? `color:${NEG};font-weight:800` : "")}${td(r.ref && r.rev ? pct(r.ref / r.rev) : "—", r.ref && r.rev && r.ref / r.rev > 0.02 ? `color:${NEG};font-weight:800` : "")}${td(r.m.q == null ? "—" : fmtN(r.m.q), r.m.q == null ? "color:" + FAINT : "")}${td(r.m.c == null ? "—" : fmtN(r.m.c), r.m.c == null ? "color:" + FAINT : "")}
@@ -2400,7 +2401,7 @@ async function renderMonthly(host, MRCFG) {
       // shared with the two count charts above, where a low-volume rep's raw counts are perfectly legitimate.
       const bkYr = m => (m.book == null || (m.q || 0) < MIN_QUAL) ? null : m.book;
       // a team-average headline, not a sum: the reps Ruso switched off leave this one chart
-      const bookReps = topRepsMb.filter(r => { const k = repKind(r.k); return k !== "former" && k !== "test"; });
+      const bookReps = topRepsMb.filter(r => { const k = repKind(r.k); return k !== "former" && k !== "test" && k !== "staff"; });
       groupedBars(g, "Booking rate by salesperson — YoY", bookReps.map(r => r.k), bookReps.map(r => bkYr(lyM(r))), String(curY - 1), bookReps.map(r => bkYr(cyM(r))), String(curY), pct, { sub: perName + " · jobs booked ÷ qualified", headVal: bk == null ? "—" : pct(bk) + " team avg", noteKind: "how", note: `Each rep's booking rate this ${perName} vs last. A year is left blank when that rep had fewer than ${MIN_QUAL} qualified leads in it — including reps who weren't here last year — so a missing bar means "too few leads to judge", never a genuine 0%.` });
       // C27: the filter is the Moveboard "Big Job" flag — the title must not claim a CF threshold
       // Tornike 2026-07-15: large moves had TWO cards. The bullet's only extra signal was "rate vs team

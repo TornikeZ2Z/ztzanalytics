@@ -1148,7 +1148,8 @@ window.RS = (function () {
      for a name the roster has never seen). Names match the way the database matches them:
      case, accents and extra spaces do not matter.
      RS.repKind(name) is the same lookup with the answer spelled out: "active", "former",
-     "test", or "" for a name the roster has never seen (and before one has loaded). The
+     "test", "staff" (not a sales rep: Tuji's sales, a shift manager, someone on leave -- his
+     ruling 394, 6 Dec 2026), or "" for a name the roster has never seen (and before one has loaded). The
      report pages group their rep tables by it through RSC.repRows (2026-10-16).
      RS.salesTeam.invalidate() drops the shared copy; the Sales team page calls it after a
      save so the next reader in this tab sees the switch. */
@@ -1156,8 +1157,8 @@ window.RS = (function () {
     .replace(/\s+/g, " ").trim().toLowerCase();
   let _stPromise = null, _stLast = null;
   function _stEmpty() {
-    return { active: new Set(), former: new Set(), test: new Set(), rows: [], can_edit: false,
-      ok: false, _former: new Set(), _test: new Set(), _active: new Set() };
+    return { active: new Set(), former: new Set(), test: new Set(), staff: new Set(), rows: [], can_edit: false,
+      ok: false, _former: new Set(), _test: new Set(), _active: new Set(), _staff: new Set() };
   }
   function salesTeam() {
     if (_stPromise) return _stPromise;
@@ -1172,7 +1173,9 @@ window.RS = (function () {
         (j && Array.isArray(j.rows) ? j.rows : []).forEach(x => {
           if (!x || !x.rep) return;
           out.rows.push(x);
-          if (String(x.kind || "rep") !== "rep") { out.test.add(x.rep); out._test.add(_repKey(x.rep)); }
+          const kind = String(x.kind || "rep");
+          if (kind === "staff") { out.staff.add(x.rep); out._staff.add(_repKey(x.rep)); }
+          else if (kind !== "rep") { out.test.add(x.rep); out._test.add(_repKey(x.rep)); }
           else if (+x.active === 1) { out.active.add(x.rep); out._active.add(_repKey(x.rep)); }
           else { out.former.add(x.rep); out._former.add(_repKey(x.rep)); }
         });
@@ -1189,7 +1192,7 @@ window.RS = (function () {
     if (!_stLast) return "";
     const k = _repKey(name);
     return _stLast._former.has(k) ? "former" : _stLast._test.has(k) ? "test"
-      : _stLast._active.has(k) ? "active" : "";
+      : _stLast._staff.has(k) ? "staff" : _stLast._active.has(k) ? "active" : "";
   };
 
   return { DATASETS, FIELDS, state, load, filtered, monthName, V2, isV2, M, value, yoy, groupBy, moneyC,

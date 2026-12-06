@@ -26,7 +26,7 @@
   const EMAIL_RE = /^[a-z0-9][a-z0-9._%+-]{0,63}@ziptozipmoving\.com$/;
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   // which collapsed groups are open, and a typed-but-refused email -- kept across re-renders
-  const S = { open: { former: false, test: false }, draft: {}, tok: 0 };
+  const S = { open: { former: false, staff: false, test: false }, draft: {}, tok: 0 };
 
   function injectStyle() {
     const old = document.getElementById("srt-style");
@@ -70,7 +70,12 @@
     return j;
   }
 
-  const groupOf = r => String(r.kind || "rep") !== "rep" ? "test" : (+r.active === 1 ? "active" : "former");
+  // 'staff' = not a sales rep (his ruling 394, 6 Dec 2026: Tuji's sales, shift managers, someone on
+  // leave): no rep row in the reports, no lead email, still counted in every total
+  const groupOf = r => {
+    const k = String(r.kind || "rep");
+    return k === "staff" ? "staff" : k !== "rep" ? "test" : (+r.active === 1 ? "active" : "former");
+  };
 
   registerPage({
     id: "sales-roster",
@@ -91,6 +96,10 @@
         + "and monthly lead email, and their leads go to Ruso’s team email instead; reports group them under "
         + "<b>Former reps</b> at the bottom of each rep table; their past leads and jobs still count in every "
         + "total. Nothing is deleted — switch them back on at any time.</p>"
+        + "<h3>Not sales reps</h3><p>Some people get leads or sales credit without being sales reps — "
+        + "Tuji’s sales, shift managers, someone on leave. Mark them <b>Not a sales rep</b>: they get no lead "
+        + "email and no rep row in any report, and the reports list them under <b>Not sales reps</b>. "
+        + "Their leads and jobs still count in every total.</p>"
         + "<h3>Emails</h3><p>A rep with no email gets no copy; only " + esc(DOMAIN) + " addresses are accepted.</p>";
       const HEAD = RSC.pageHeadHtml({ title: "Sales team", key: "sales-roster",
         sub: "Who is on the sales team, and who gets the daily lead email. Ruso keeps this list.",
@@ -142,10 +151,14 @@
         const isBusy = busy.has(r.rep);
         let h = '<tr class="srt-row' + (isBusy ? " srt-busy" : "") + '" data-rep="' + rep + '"><td><div class="srt-rep">'
           + rep + "</div>";
-        if (editable && g !== "active") {
-          // the seed guesses test accounts from their name; either guess can be put right here
-          h += '<button class="rs-btn srt-kind" data-rep="' + rep + '" data-kind="' + (g === "test" ? "rep" : "test") + '">'
-            + (g === "test" ? "Not a test account" : "Test account") + "</button>" + msg(r.rep, "kind");
+        if (editable) {
+          // the seed guesses test accounts and not-reps from their name; any guess can be put right here
+          const kb = (kind, label) => '<button class="rs-btn srt-kind" data-rep="' + rep + '" data-kind="' + kind + '">'
+            + label + "</button> ";
+          if (g === "test") h += kb("rep", "Not a test account");
+          else if (g === "staff") h += kb("rep", "A sales rep");
+          else h += kb("staff", "Not a sales rep") + (g === "former" ? kb("test", "Test account") : "");
+          h += msg(r.rep, "kind");
         }
         h += "</td><td>";
         if (editable) {
@@ -158,7 +171,10 @@
           h += r.email ? esc(r.email) : '<span class="srt-dim">no email</span>';
         }
         h += "</td><td>";
-        if (editable) {
+        if (g === "staff") {
+          // not a rep: the on/off switch means nothing for them, so it is not offered
+          h += '<span class="rs-pill mute">Not a rep</span>';
+        } else if (editable) {
           h += '<span class="srt-sw"><span class="acl-switch' + (on ? " on" : "") + '" role="switch" tabindex="0" '
             + 'aria-checked="' + on + '" aria-label="' + rep + ' active" data-rep="' + rep + '" title="'
             + (on ? "Switch off" : "Switch on") + '"></span><span class="srt-onoff">' + (on ? "On" : "Off")
@@ -210,12 +226,13 @@
       }
 
       function draw() {
-        const by = { active: [], former: [], test: [] };
+        const by = { active: [], former: [], staff: [], test: [] };
         rows.forEach(r => by[groupOf(r)].push(r));
         const byLeads = (a, b) => (+b.leads_90d || 0) - (+a.leads_90d || 0)
           || (+b.jobs_365d || 0) - (+a.jobs_365d || 0) || String(a.rep).localeCompare(String(b.rep));
         by.active.sort(byLeads);
         by.former.sort(byLeads);
+        by.staff.sort(byLeads);
         by.test.sort((a, b) => String(a.rep).localeCompare(String(b.rep)));
         const mailed = by.active.filter(r => r.email).length;
         const formerLeads = by.former.reduce((a, r) => a + (+r.leads_90d || 0), 0);
@@ -225,6 +242,11 @@
           body += groupRow("former", "Former reps", "switched off — no lead email, grouped under Former reps in reports",
             by.former.length);
           if (S.open.former) body += by.former.map(cells).join("");
+        }
+        if (by.staff.length) {
+          body += groupRow("staff", "Not sales reps", "Tuji’s sales, shift managers, on leave — no lead email, no rep row; still counted in every total",
+            by.staff.length);
+          if (S.open.staff) body += by.staff.map(cells).join("");
         }
         if (by.test.length) {
           body += groupRow("test", "Test / system", "test, training and routing accounts — never counted as a person",
@@ -262,6 +284,7 @@
           { label: "Former reps", value: String(by.former.length), sub: "switched off" },
           { label: "Leads to former reps", value: n0(formerLeads),
             sub: "last 90 days, still assigned to someone switched off" },
+          { label: "Not sales reps", value: String(by.staff.length), sub: "Tuji’s sales, shift managers, on leave" },
           { label: "Test / system", value: String(by.test.length), sub: "never counted as a person" },
         ]);
         wire();
