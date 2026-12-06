@@ -90,6 +90,12 @@
   // 4 Dec 2026, "for each account we need to plan reviews ... plan yelp increase": reviews by listing against its goals
   DS.op_rv = { table: "mart_opplan_reviews", cols: ["Month", "Line", "Platform", "State", "Jobs Plan", "Rate", "Reviews Plan", "Reviews Target",
     "Total Now", "Goal", "Goal Month", "Needed A Month"] };
+  // 4 Dec 2026, "here is what you did last month and here is its results": each department's frozen asks read against the
+  // data, and the Analysis tab's numbers (src/op_results.py)
+  DS.op_res = { table: "mart_opplan_results", cols: ["Month", "Code", "Base", "Dept", "Pos", "Step", "Metric", "Unit", "Mode", "Pace", "Target", "Actual",
+    "Expected", "LY", "Through", "Status", "Result Label", "Result Value", "Result LY", "Tick", "Frozen At", "Update Date"] };
+  DS.op_ana = { table: "mart_opplan_analysis", cols: ["Id", "Section", "Month", "Name", "Area", "Pos", "Leads", "Leads LY", "Booked", "Booked LY", "Rate", "Rate LY",
+    "Z", "Lead Part", "Mix Part", "Rate Part", "Low", "Mid", "High", "Value", "Value LY", "Plan", "N", "Verdict", "Text"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est",
     "Reviews", "Paid Reviews", "Complaints", "Refunds", "Qualified", "Booked", "Paid Count", "Crews Idle"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
@@ -2509,7 +2515,7 @@
      reading the bases picked and one month, each opening with what that department does that month. The tab is kept for
      the visit and in the address (#page=operating-plan&tab=marketing). */
   // 4 Dec 2026, his words: "i missed the whole plan in one thing now": the whole plan, every department on one page, first
-  const OP_TABS = [["all", "Whole plan"], ["overview", "Overview"], ["dispatch", "Dispatch and crews"], ["sales", "Sales"], ["marketing", "Marketing"], ["hr", "HR"], ["finance", "Finance"]];
+  const OP_TABS = [["all", "Whole plan"], ["overview", "Overview"], ["dispatch", "Dispatch and crews"], ["sales", "Sales"], ["marketing", "Marketing"], ["hr", "HR"], ["finance", "Finance"], ["analysis", "Analysis"]];
   const OP_TAB_DEPT = { dispatch: ["Operations"], sales: ["Sales"], marketing: ["Marketing"], hr: [], finance: ["Finance", "Price"] };
   function opTab() {
     const ok = k => OP_TABS.some(t => t[0] === k);
@@ -2762,11 +2768,276 @@
       + '<p class="asp-lead">A listing that needs more a month than the plan brings is short of its goal: either more customers are asked (the foreman\'s '
       + "request, the follow-up email), or its goal moves. Reviews count by the month of the move.</p></section>";
   }
+  /* ================================================================ the results loop and the Analysis tab (4 Dec 2026)
+     His words: "for us - we can have a huge fucking staitstical analysis so we know for fact what to do, yet for
+     departments, it should be simple as that like do this do that - here is what you did last month and here is its
+     results ... the next thing for this is how it went and in what it resulted"; "Yes, build it" on the drawing.
+     A department tab opens with how last month went (its frozen asks read against the data; for a month GigAI gave no
+     asks, the month against last year), this month's steps each with a live check, and this week's lines; the rest folds
+     under "The numbers behind it". The asks, their readings and the analysis come from src/op_results.py
+     (mart_opplan_results, mart_opplan_analysis); a step the data can't see is ticked here (/api/_adreview, ask:<code>). */
+  const RES_TEXT = /^(Month|Code|Base|Dept|Step|Metric|Unit|Mode|Pace|Through|Status|Result Label|Frozen At|Update Date|Section|Name|Area|Verdict|Text)$/;
+  const resConv = r => { const o = {}; for (const k in r) o[k] = RES_TEXT.test(k) ? r[k] : num(r[k]); return o; };
+  const OP_RES_DEPT = { marketing: ["Marketing", "Reviews"], sales: ["Sales"], dispatch: ["Dispatch"], hr: ["HR"], finance: ["Finance"] };
+  const RES_PILL = { "done": "ok", "on track": "ok", "on plan": "ok", "behind": "bad", "under": "bad", "missed": "bad", "not yet": "bad",
+    "not done": "bad", "over": "warn", "so far": "mute", "open": "mute", "can't read yet": "mute" };
+  const RES_GOOD = { "done": 1, "on track": 1, "on plan": 1 };
+  const RES_WAIT = { "can't read yet": 1, "open": 1, "so far": 1 };      // not counted for or against
+  function resScore(rows, what) {                       // "3 of 6 on track or done; 6 can't be read yet or wait for the month's end"
+    const st = rows.map(resStatus), wait = st.filter(x => RES_WAIT[x]).length, n = st.length - wait, good = st.filter(x => RES_GOOD[x]).length;
+    if (!n) return "No step can be read yet: " + wait + (wait === 1 ? " waits" : " wait") + " for the data, a tick or the month's end";
+    return "<b>" + good + " of " + n + "</b> " + what + (wait ? "; " + wait + " more can't be read yet, wait for a tick or for the month's end" : "");
+  }
+  const tickBtns = r => r.Mode !== "tick" ? "" : '<span class="asp-lp-ticks"><button type="button" class="asp-tick' + (tickOf(r.Month, r.Code) === 1 ? " on" : "") + '" data-ask="'
+    + esc(r.Code) + '" data-askm="' + esc(r.Month) + '" data-askv="1">Done</button><button type="button" class="asp-tick' + (tickOf(r.Month, r.Code) === 0 ? " on" : "")
+    + '" data-ask="' + esc(r.Code) + '" data-askm="' + esc(r.Month) + '" data-askv="0">Not done</button></span>';
+  // last month against last year, for a month GigAI gave no asks (the monthly review's numbers, mart_adplan_kpi)
+  const WENT_KPI = { marketing: ["spend", "leads", "cpl", "cpb"], sales: ["bookings", "booking_rate", "leads_per_rep", "reps"],
+    dispatch: ["jobs", "foremen", "utilization", "days_per_week"], hr: ["reps", "foremen"], finance: ["revenue", "bill_per_job", "margin", "profit_before_ads"] };
+  const fmtU = (u, v) => v == null || !isFinite(v) ? "—" : u === "$" ? (Math.abs(v) >= 9950 ? "$" + Math.round(v / 1000) + "k"
+    : Math.abs(v) >= 1000 ? "$" + (Math.round(v / 100) / 10) + "k" : "$" + Math.round(v)) : u === "%" ? Math.round(100 * v) + "%" : int0(v);
+  const dShort = s => { if (!s) return ""; const d = new Date(String(s).slice(0, 10) + "T12:00:00Z"); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" }); };
+  const tickOf = (m, code) => { const g = ((S.ticks || {})[m] || {})["ask:" + code]; return g ? num(g.value) : undefined; };
+  const resPill = st => '<span class="rs-pill ' + (RES_PILL[st] || "mute") + '">' + esc(st) + "</span>";
+  const resRows = (m, depts) => (S.op.res || []).filter(r => r.Month === m && depts.includes(r.Dept));
+  function resStatus(r) {                               // a tick typed here shows at once; the hourly run catches up
+    if (r.Mode !== "tick") return r.Status;
+    const t = tickOf(r.Month, r.Code);
+    return t === undefined ? r.Status : t === 1 ? "done" : t === 0 ? "not done" : "open";
+  }
+  function resTarget(r) {
+    if (r.Mode === "off") return "off";
+    if (r.Mode === "atmost") return "under " + fmtU(r.Unit, r.Target);
+    return fmtU(r.Unit, r.Target);
+  }
+  function resBrought(r) {
+    if (!r["Result Label"] || r["Result Value"] == null) return "";
+    return '<div class="asp-lp-res">' + esc(r["Result Label"]) + ": <b>" + int0(r["Result Value"]) + "</b>"
+      + (r["Result LY"] != null ? " (last year " + int0(r["Result LY"]) + ")" : "") + "</div>";
+  }
+  async function loadTicks() {
+    const cur = opCur();
+    if (!cur) { S.ticks = {}; return; }
+    try { S.ticks = (await reviewApi("?month=" + cur)).goals || {}; } catch (e) { S.ticks = {}; }
+  }
+
+  /* "How <last month> went": its asks with what was done and what it brought, else the month against last year */
+  function wentHtml(tab, cur) {
+    const depts = OP_RES_DEPT[tab];
+    if (!depts || !cur) return "";
+    const prev = addM(cur, -1), rows = resRows(prev, depts).filter(r => !r.Base).sort((a, b) => depts.indexOf(a.Dept) - depts.indexOf(b.Dept) || a.Pos - b.Pos);
+    if (rows.length) {
+      const body = rows.map(r => "<tr><td>" + esc(r.Step) + resBrought(r) + '</td><td class="num">' + resTarget(r) + '</td><td class="num"><b>' + fmtU(r.Unit, r.Actual)
+        + '</b></td><td class="num">' + fmtU(r.Unit, r.LY) + "</td><td>" + resPill(resStatus(r)) + tickBtns(r) + "</td></tr>").join("");
+      return '<section class="asp-lp asp-lp-went"><h2>How ' + esc(mLong(prev)) + " went</h2>"
+        + '<p class="asp-lp-sum">' + resScore(rows, "steps done") + ".</p>"
+        + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>What you were asked</th><th class="num">Target</th><th class="num">Done</th>'
+        + '<th class="num">Last year</th><th>Result</th></tr></thead><tbody>' + body + "</tbody></table></div></section>";
+    }
+    const ks = WENT_KPI[tab] || [], I = S.kpi || {}, a = Object.assign({}, (I[prev] || {}).actual || {}), l = Object.assign({}, (I[addM(prev, -12)] || {}).actual || {});
+    // the booking rate at the same age (Fable, 4 Dec 2026: the review's rate compares a month still booking with a finished one)
+    const wy = ana("why").find(r => r.Month === prev && r.Name === "All" && r.Area === "All");
+    if (wy && wy.Rate != null && wy["Rate LY"] != null) {
+      a.booking_rate = { v: wy.Rate, basis: "Bookings among " + mShort(prev) + "'s leads so far; last year's at the same age" };
+      l.booking_rate = { v: wy["Rate LY"] };
+    }
+    const v = k => (a[k] || {}).v, w = k => (l[k] || {}).v;
+    if (!ks.some(k => v(k) != null)) return "";
+    const chg = (x, k) => {
+      const now = v(k), ly = w(k);
+      if (now == null || ly == null || !ly) return "—";
+      const up = x.unit === "%" ? now - ly : now / ly - 1;
+      const txt = x.unit === "%" ? (up >= 0 ? "+" : "−") + Math.abs(Math.round(1000 * up) / 10) + " pts" : (up >= 0 ? "+" : "−") + Math.abs(Math.round(100 * up)) + "%";
+      const cls = !x.good || Math.abs(up) < 0.02 ? "mute" : up * x.good > 0 ? "ok" : "bad";
+      return '<span class="rs-pill ' + cls + '">' + txt + "</span>";
+    };
+    const rowsK = ks.map(k => KPI.find(x => x.k === k)).filter(Boolean).map(x => "<tr><td>" + esc(x.label) + ((a[x.k] || {}).basis ? ' <span class="asp-star" title="' + esc(a[x.k].basis) + '">*</span>' : "")
+      + '</td><td class="num"><b>' + fmtK(x.unit, v(x.k), x.k) + '</b></td><td class="num">' + fmtK(x.unit, w(x.k), x.k) + "</td><td>" + chg(x, x.k) + "</td></tr>").join("");
+    const pc = (x, y) => x != null && y ? (x / y - 1 >= 0 ? "+" : "−") + Math.abs(Math.round(100 * (x / y - 1))) + "%" : "—";
+    const say = {
+      marketing: v("spend") != null && w("spend") ? n1(v("spend") / w("spend")) + "× last year's ad money brought " + pc(v("leads"), w("leads")) + " leads and "
+        + pc(v("bookings"), w("bookings")) + " bookings, so a booking cost " + fmtK("$", v("cpb")) + " (last year " + fmtK("$", w("cpb")) + ")." : "",
+      sales: v("bookings") != null ? int0(v("bookings")) + " bookings made in " + mShort(prev) + " (last year " + int0(w("bookings")) + "). " + (wy ? int0(wy.Booked) + " of "
+        + mShort(prev) + "'s " + int0(wy.Leads) + " leads have booked so far (" + pct1(wy.Rate) + "); last year's had booked " + pct1(wy["Rate LY"]) + " by the same age." : "") : "",
+      dispatch: v("jobs") != null && v("foremen") ? int0(v("jobs")) + " jobs with " + int0(v("foremen")) + " foremen working: about " + int0(v("jobs") / v("foremen")) + " each"
+        + (w("jobs") != null && w("foremen") ? " (last year " + int0(w("jobs")) + " with " + int0(w("foremen")) + ", about " + int0(w("jobs") / w("foremen")) + " each)." : ".") : "",
+      hr: v("reps") != null ? int0(v("reps")) + " salespeople with 30+ leads and " + int0(v("foremen")) + " foremen working (last year " + int0(w("reps")) + " and " + int0(w("foremen")) + ")." : "",
+      finance: v("revenue") != null ? "Revenue " + fmtK("$", v("revenue")) + " (" + pc(v("revenue"), w("revenue")) + "), bill per job " + fmtK("$", v("bill_per_job")) + " ("
+        + pc(v("bill_per_job"), w("bill_per_job")) + "), profit before ads " + fmtK("$", v("profit_before_ads")) + "." : "",
+    }[tab] || "";
+    return '<section class="asp-lp asp-lp-went"><h2>How ' + esc(mLong(prev)) + " went</h2>" + (say ? '<p class="asp-lp-sum">' + esc(say) + "</p>" : "")
+      + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Measure</th><th class="num">' + esc(mShort(prev)) + '</th><th class="num">Last year</th><th>Change</th></tr></thead><tbody>'
+      + rowsK + "</tbody></table></div>"
+      + '<p class="asp-lead">GigAI gave no steps for ' + esc(mLong(prev)) + ", so this is the month against last year's. From " + esc(mLong(addM(cur, 1)))
+      + " this box shows what each step of " + esc(mLong(cur)) + " asked, what was done and what it brought.</p></section>";
+  }
+
+  /* "Do this in <month>": this month's frozen asks, each read against the data; another month shows the plan's steps */
+  function weekHtml(tab, m, cur) {
+    const reads = m === cur ? S.op.reads.filter(r => r.Text && (OP_TAB_DEPT[tab] || []).includes(r.Dept)) : [];
+    const wk = reads.map(r => { const lv = OP_LEVEL[r.Level] ? r.Level : "ok"; return '<div class="asp-op-wl asp-op-l-' + lv + '"><span class="asp-op-tag">' + OP_LEVEL[lv] + "</span> " + esc(r.Text) + "</div>"; }).join("");
+    return wk ? '<div class="asp-todo-wk"><div class="asp-pjh">This week</div>' + wk + "</div>" : "";
+  }
+  function doHtml(tab, m, cur) {
+    const depts = OP_RES_DEPT[tab] || [];
+    const rows = m === cur ? resRows(m, depts) : [];
+    if (!rows.length) return todoHtml(tab, m, cur);       // another month, or this month's asks aren't frozen yet
+    const top = rows.filter(r => !r.Base).sort((a, b) => depts.indexOf(a.Dept) - depts.indexOf(b.Dept) || a.Pos - b.Pos);
+    const sub = r => rows.filter(x => x.Base && x.Code === r.Code).sort((a, b) => (b.Target || 0) - (a.Target || 0));
+    const sel = opSel();
+    const line = (r, child) => {
+      const st = resStatus(r), by = (r.Pace === "linear" || r.Pace === "ly") && r.Expected != null ? fmtU(r.Unit, r.Expected) : "—";
+      const to = r.Unit === "$" && r.Through ? '<small class="asp-lp-to">to ' + esc(dShort(r.Through)) + "</small>" : "";
+      const ticks = tickBtns(r);
+      return '<tr class="' + (child ? "asp-lp-sub" : "") + '"><td>' + esc(r.Step) + resBrought(r) + '</td><td class="num">' + resTarget(r) + '</td><td class="num"><b>'
+        + fmtU(r.Unit, r.Actual) + "</b>" + to + '</td><td class="num">' + by + '</td><td class="num">' + fmtU(r.Unit, r.LY) + "</td><td>" + resPill(st) + ticks + "</td></tr>";
+    };
+    const body = top.map(r => line(r, false) + sub(r).filter(x => !sel || sel.includes(x.Base)).map(x => line(x, true)).join("")).join("");
+    const frozen = (top[0] || {})["Frozen At"], checked = String((top[0] || {})["Update Date"] || "");
+    return '<section class="asp-todo asp-lp"><h2>Do this in ' + esc(mLong(m)) + "</h2>"
+      + '<p class="asp-lp-sum">' + resScore(top, "on track or done so far") + ". Each step is checked against the data every hour"
+      + (checked ? " (last checked " + esc(dShort(checked)) + " " + esc(checked.slice(11, 16)) + " UTC, through yesterday)" : "")
+      + (frozen ? "; the steps were set on " + esc(dShort(frozen)) + " and stay as they were set for the month" : "") + ".</p>"
+      + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Step</th><th class="num">Target</th><th class="num">So far</th>'
+      + '<th class="num">Should be by now</th><th class="num">Last year, same point</th><th>Status</th></tr></thead><tbody>' + body + "</tbody></table></div>"
+      + weekHtml(tab, m, cur) + "</section>";
+  }
+
+  /* ---------------------------------------------------------------- the Analysis tab: ours, the numbers behind each step */
+  const ana = s => (S.op.ana || []).filter(r => r.Section === s);
+  const ANA_AREAS = ["All", "NJ+NY", "PA+DE+MD", "CT+MA+RI"];
+  function anaFinish() {
+    const rows = ana("finish");
+    const all = rows.find(r => r.Area === "All");
+    if (!all) return "";
+    const bs = rows.filter(r => r.Area !== "All").sort((a, b) => (b.Plan || 0) - (a.Plan || 0));
+    const names = Object.fromEntries(opBases().map(b => [b.key, b.name]));
+    return '<section class="asp-ana"><h2 class="asp-h2">Where ' + esc(mLong(all.Month)) + " will finish</h2>"
+      + '<p class="asp-lp-sum">' + int0(all.Value) + " " + esc(mShort(all.Month)) + " moves booked by yesterday. At the way the books by the same day grew to the month's end in the past three years ("
+      + int0(all.N) + " months), " + esc(mShort(all.Month)) + " ends at about <b>" + int0(all.Mid) + "</b> bookings (" + int0(all.Low) + " to " + int0(all.High) + ") against the <b>"
+      + int0(all.Plan) + "</b> the crews need" + (all["Value LY"] != null ? "; last year ended at " + int0(all["Value LY"]) : "") + ".</p>"
+      + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Base</th><th class="num">Booked</th><th class="num">Likely finish</th><th class="num">Range</th>'
+      + '<th class="num">Crews need</th><th class="num">Short</th></tr></thead><tbody>'
+      + bs.map(r => "<tr><td>" + esc(names[r.Area] || r.Area) + '</td><td class="num">' + int0(r.Value) + '</td><td class="num"><b>' + int0(r.Mid) + '</b></td><td class="num">'
+        + (r.Low != null ? int0(r.Low) + "–" + int0(r.High) : "too few to say") + '</td><td class="num">' + int0(r.Plan) + '</td><td class="num">' + (r.Plan != null && r.Mid != null && r.Plan - r.Mid > 0.5 ? int0(r.Plan - r.Mid) : "—") + "</td></tr>").join("")
+      + "</tbody></table></div>"
+      + '<p class="asp-lead">Counted in bookings (the crews\' jobs over jobs a booking). Each base grows the way the company\'s books did; under 20 bookings get no range. '
+      + "Bookings cancelled later count in neither year, so the growth reads a little high. " + esc(all.Text || "") + ".</p></section>";
+  }
+  function anaWhy() {
+    const rows = ana("why");
+    if (!rows.length) return "";
+    const months = [...new Set(rows.map(r => r.Month))].sort();
+    const mm = months.includes(S.anaM) ? S.anaM : months[0], area = ANA_AREAS.includes(S.anaArea) ? S.anaArea : "All";
+    const at = rows.filter(r => r.Month === mm);
+    const top = at.find(r => r.Name === "All" && r.Area === area) || {};
+    const ch = (top.Booked || 0) - (top["Booked LY"] || 0);
+    const lbl = x => x.indexOf("so far") > 0 ? mShort(x.slice(0, 7)) + " so far" : mShort(x);
+    const sgn = v => v == null ? "—" : (v >= 0 ? "+" : "−") + int0(Math.abs(v));
+    const src = at.filter(r => r.Name !== "All" && r.Area === area && (r.Leads + r["Leads LY"]) > 0)
+      .sort((a, b) => ((a["Lead Part"] || 0) + (a["Rate Part"] || 0)) - ((b["Lead Part"] || 0) + (b["Rate Part"] || 0)));
+    const pills = (vals, cur, attr, lab) => '<div class="asp-ov-pills" role="group">' + vals.map(v => '<button type="button" class="asp-ov-pill' + (v === cur ? " on" : "")
+      + '" ' + attr + '="' + esc(v) + '">' + esc(lab(v)) + "</button>").join("") + "</div>";
+    const verdict = r => r.Verdict === "real" ? '<span class="rs-pill ' + ((r.Rate || 0) >= (r["Rate LY"] || 0) ? "ok" : "bad") + '">real</span>' : '<span class="rs-pill mute">' + esc(r.Verdict || "—") + "</span>";
+    return '<section class="asp-ana"><h2 class="asp-h2">Why it went the way it did</h2>'
+      + '<div class="asp-ana-pick">' + pills(months, mm, "data-anam", lbl) + pills(ANA_AREAS, area, "data-anaa", x => x === "All" ? "Every area" : x) + "</div>"
+      + (top.Leads != null ? '<p class="asp-lp-sum">' + esc(lbl(mm)) + ": <b>" + int0(top.Booked) + "</b> bookings from " + int0(top.Leads) + " leads (" + pct1(top.Rate) + ") against "
+        + int0(top["Booked LY"]) + " from " + int0(top["Leads LY"]) + " (" + pct1(top["Rate LY"]) + ") last year at the same age: <b>" + sgn(ch) + "</b>. The number of leads explains <b>"
+        + sgn(top["Lead Part"]) + "</b>; the mix of sources <b>" + sgn(top["Mix Part"]) + "</b> (leads moving to sources that booked " + ((top["Mix Part"] || 0) >= 0 ? "better" : "worse")
+        + " last year); each source's own booking rate <b>" + sgn(top["Rate Part"]) + "</b>. The overall rate's change is " + (top.Verdict === "real" ? "<b>real</b>" : "within noise") + ".</p>" : "")
+      + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Source</th><th class="num">Leads</th><th class="num">Last year</th><th class="num">Booked</th>'
+      + '<th class="num">Last year</th><th class="num">Rate</th><th class="num">Last year</th><th class="num">From leads</th><th class="num">From rate</th><th>Rate change</th></tr></thead><tbody>'
+      + src.map(r => "<tr><td>" + esc(r.Name) + '</td><td class="num">' + int0(r.Leads) + '</td><td class="num">' + int0(r["Leads LY"]) + '</td><td class="num">' + int0(r.Booked)
+        + '</td><td class="num">' + int0(r["Booked LY"]) + '</td><td class="num">' + pct1(r.Rate) + '</td><td class="num">' + pct1(r["Rate LY"]) + '</td><td class="num">' + sgn(r["Lead Part"])
+        + '</td><td class="num">' + sgn(r["Rate Part"]) + "</td><td>" + verdict(r) + "</td></tr>").join("") + "</tbody></table></div>"
+      + '<p class="asp-lead">Bookings among each month\'s leads, last year\'s counted at the same age (what they had booked by this date a year ago). The change splits into '
+      + "the leads' part (more or fewer leads at last year's rate) and the rate's part (this year's leads at the new rate); the two add up to the change. "
+      + "For an area the three parts above add up: the number of leads, the mix of sources, and the sources' own rates. "
+      + "A rate change is <b>real</b> when it is too big to be chance (95%, with 30 or more leads and 5 or more expected bookings each year), else noise. Rates are over all leads, not only qualified ones: "
+      + "until late 2025 lost leads expired instead of being marked bad, so the qualified counts don't compare across the years. Sources with under 40 leads in both years are pooled.</p></section>";
+  }
+  function anaAsks() {
+    const all = (S.op.res || []).filter(r => !r.Base);
+    if (!all.length) return "";
+    const months = [...new Set(all.map(r => r.Month))].sort().reverse();
+    return '<section class="asp-ana"><h2 class="asp-h2">Every step, every month</h2>'
+      + '<p class="asp-lead">What each department was asked, what was done and its status; the plan\'s own forecasts are the Plan rows.</p>'
+      + months.map(m => {
+        const rs = all.filter(r => r.Month === m).sort((a, b) => DEPT_ORDER.indexOf(a.Dept) - DEPT_ORDER.indexOf(b.Dept) || a.Pos - b.Pos);
+        const asks = rs.filter(r => r.Dept !== "Plan");
+        return '<h3 class="asp-ana-m">' + esc(mLong(m)) + '</h3><p class="asp-lead">' + resScore(asks, "done or on track") + ".</p>"
+          + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Department</th><th>Step</th><th class="num">Target</th><th class="num">Result</th><th>Status</th></tr></thead><tbody>'
+          + rs.map(r => "<tr><td>" + esc(r.Dept) + "</td><td>" + esc(r.Step) + '</td><td class="num">' + resTarget(r) + '</td><td class="num"><b>' + fmtU(r.Unit, r.Actual) + "</b></td><td>"
+            + resPill(resStatus(r)) + "</td></tr>").join("") + "</tbody></table></div>";
+      }).join("") + "</section>";
+  }
+  const DEPT_ORDER = ["Marketing", "Reviews", "Sales", "Dispatch", "HR", "Finance", "Plan"];
+  function anaAccuracy() {
+    const rows = ana("accuracy");
+    const cur = opCur(), fc = (S.op.res || []).filter(r => r.Dept === "Plan" && r.Month === cur);
+    const lab = { jobs: "Jobs", leads: "Leads" };
+    return '<section class="asp-ana"><h2 class="asp-h2">How far off the plan was</h2>'
+      + (rows.length ? '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Month</th><th>Measure</th><th class="num">The plan said</th><th class="num">Happened</th><th class="num">Off by</th></tr></thead><tbody>'
+        + rows.sort((a, b) => a.Month < b.Month ? 1 : -1).map(r => "<tr><td>" + esc(mLong(r.Month)) + "</td><td>" + esc(lab[r.Name] || r.Name) + '</td><td class="num">' + int0(r.Mid) + '</td><td class="num">'
+          + int0(r.Value) + '</td><td class="num">' + (r.Rate >= 0 ? "+" : "−") + Math.abs(Math.round(100 * r.Rate)) + "%</td></tr>").join("") + "</tbody></table></div>"
+        : '<p class="asp-lead">The first reading comes when ' + esc(mLong(cur)) + " closes" + (fc.length ? ": the plan expects " + fc.map(r => int0(r.Target) + " " + (lab[r.Metric] || r.Metric).toLowerCase()).join(" and ") : "")
+          + ". Each month's forecast is set on its first day and kept, so the record shows how far to trust the plan.</p>") + "</section>";
+  }
+  function anaDollar() {
+    const rows = ana("dollar").sort((a, b) => (b.Value || 0) + (b.Plan || 0) - (a.Value || 0) - (a.Plan || 0)).slice(0, 30);
+    if (!rows.length) return "";
+    return '<section class="asp-ana"><h2 class="asp-h2">What the next booking costs</h2>'
+      + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Platform</th><th>State</th><th class="num">Money now</th><th class="num">Plan, ' + esc(mShort(rows[0].Month))
+      + '</th><th class="num">A booking costs now</th><th class="num">The next one costs</th><th class="num">Range</th><th class="num">A booking is worth</th><th>Ad Spend Plan says</th></tr></thead><tbody>'
+      + rows.map(r => "<tr><td>" + esc(r.Name) + "</td><td>" + esc(r.Area) + '</td><td class="num">' + fmtU("$", r.Value) + '</td><td class="num">' + fmtU("$", r.Plan) + '</td><td class="num">'
+        + fmtU("$", r.Rate) + '</td><td class="num"><b>' + fmtU("$", r.Mid) + '</b></td><td class="num">' + (r.Low != null ? fmtU("$", r.Low) + "–" + fmtU("$", r.High) : "too little data")
+        + '</td><td class="num">' + fmtU("$", r["Value LY"]) + "</td><td>" + esc(r.Verdict || "") + "</td></tr>").join("") + "</tbody></table></div>"
+      + '<p class="asp-lead">From the Ad Spend Plan\'s cells: what one more booking costs at today\'s money on each platform in each state, with its range, against what a booking is '
+      + "worth after the job's costs. Where the next booking costs more than it is worth, more money loses; the plan still pays for it while the crews are short.</p></section>";
+  }
+  function anaSens() {
+    const rows = ana("sens");
+    if (!rows.length) return "";
+    return '<section class="asp-ana"><h2 class="asp-h2">If things go worse</h2>'
+      + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Month</th><th class="num">Crews need</th><th class="num">The plan brings</th><th class="num">Booking rate 10% lower</th>'
+      + '<th class="num">Without the push</th><th>Reading</th></tr></thead><tbody>'
+      + rows.sort((a, b) => a.Month < b.Month ? -1 : 1).map(r => "<tr><td>" + esc(mLong(r.Month)) + '</td><td class="num">' + int0(r.Plan) + '</td><td class="num"><b>' + int0(r.Mid) + '</b></td><td class="num">'
+        + int0(r.Low) + '</td><td class="num">' + int0(r.Value) + "</td><td>" + esc(r.Text || "") + "</td></tr>").join("") + "</tbody></table></div></section>";
+  }
+  function anaTests() {
+    const rows = ana("tests").sort((a, b) => (a.Pos || 0) - (b.Pos || 0));
+    if (!rows.length) return "";
+    return '<section class="asp-ana"><h2 class="asp-h2">New sources to test</h2>'
+      + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Source</th><th>Like</th><th class="num">Money a month</th><th class="num">Assumed $ a booking</th>'
+      + '<th class="num">Leads so far</th><th>Status</th><th>How to start</th></tr></thead><tbody>'
+      + rows.map(r => "<tr><td>" + esc(r.Name) + "</td><td>" + esc(r.Area || "") + '</td><td class="num">' + fmtU("$", r.Value) + '</td><td class="num">' + fmtU("$", r.Mid) + '</td><td class="num">'
+        + int0(r.Leads) + '</td><td><span class="rs-pill mute">' + (r.Verdict === "not started" ? "starts " + esc(mShort(r.Month)) : "started: read it once it has a source of its own") + "</span></td>"
+        + '<td class="asp-pb-do">' + esc(r.Text || "") + "</td></tr>").join("")
+      + "</tbody></table></div></section>";
+  }
+  function analysisHtml() {
+    const parts = [anaFinish(), anaWhy(), anaAsks(), anaAccuracy(), anaDollar(), anaSens(), anaTests()].join("");
+    return '<p class="asp-lead">The numbers behind every department\'s steps: where the month is heading, why the last one went the way it did, every step '
+      + "asked and done, how far off the plan was, what the next booking costs, what happens if things go worse, and the new sources to test.</p>"
+      + (parts || '<div class="asp-warn2">The analysis arrives with the next hourly update.</div>');
+  }
+  function bindLoop(host) {
+    const keep = () => { const y = window.scrollY; paint(host); window.scrollTo(0, y); };
+    host.querySelectorAll("[data-ask]").forEach(b => b.onclick = async () => {
+      const m = b.getAttribute("data-askm"), code = b.getAttribute("data-ask"), v = Number(b.getAttribute("data-askv"));
+      const now = tickOf(m, code);
+      b.disabled = true;
+      try { await reviewApi("", { action: "goal", month: m, kpi: "ask:" + code, value: now === v ? null : v }); await loadTicks(); keep(); }
+      catch (e) { b.disabled = false; alert("The tick wasn't saved: " + e.message); }
+    });
+    host.querySelectorAll("[data-anam]").forEach(b => b.onclick = () => { S.anaM = b.getAttribute("data-anam"); keep(); });
+    host.querySelectorAll("[data-anaa]").forEach(b => b.onclick = () => { S.anaArea = b.getAttribute("data-anaa"); keep(); });
+  }
   function tabBody(tab, m, cur) {
     if (tab === "all") {                                 // every department, in order, on one page; each section once
       S.allMode = true;
       try {
-        return OP_TABS.filter(([k]) => k !== "all").map(([k, t]) => '<section class="asp-all-sec"><h2 class="asp-h2 asp-all-h">' + esc(t) + "</h2>"
+        return OP_TABS.filter(([k]) => k !== "all" && k !== "analysis").map(([k, t]) => '<section class="asp-all-sec"><h2 class="asp-h2 asp-all-h">' + esc(t) + "</h2>"
           + tabBody(k, m, cur) + "</section>").join("");
       } finally { S.allMode = false; }
     }
@@ -2778,14 +3049,19 @@
       { t: "Jobs they need", v: int0(x.need), s: n1(opFloor(m).v) + " a crew" },
       { t: "Their own area brings", v: "~" + int0(x.brings), s: x.crews ? "~" + n1(x.brings / x.crews) + " a crew" : "" },
       { t: "Short", v: x.short > 0.5 ? int0(x.short) : "covered", bad: x.short > 0.5 }]); };
-    if (tab === "dispatch") return todoHtml(tab, m, cur) + dispNums() + baseTableHtml(m) + hireHtml() + once(trackHtml() || standHtml())
-      + fold("target", "The target, month by month", parts.target);
-    if (tab === "sales") return todoHtml(tab, m, cur) + once(trackHtml()) + parts.sales + '<section class="asp-ov-row">' + estHtml() + "</section>";
-    if (tab === "marketing") return todoHtml(tab, m, cur) + mktNumsHtml(m) + mapHtml(m) + playbookHtml(m) + newSourcesHtml(m) + reviewsHtml(m)
+    // 4 Dec 2026, "for departments, it should be simple": how last month went, this month's steps with their checks, and
+    // the rest under one fold (the marketing playbook stays open: it is how each step is done)
+    if (tab === "analysis") return analysisHtml();
+    const went = m === cur ? wentHtml(tab, cur) : "";
+    const behind = html => fold("behind-" + tab, "The numbers behind it", html);
+    if (tab === "dispatch") return went + doHtml(tab, m, cur) + dispNums() + behind(baseTableHtml(m) + hireHtml() + once(trackHtml() || standHtml())
+      + fold("target", "The target, month by month", parts.target));
+    if (tab === "sales") return went + doHtml(tab, m, cur) + behind(once(trackHtml()) + parts.sales + '<section class="asp-ov-row">' + estHtml() + "</section>");
+    if (tab === "marketing") return went + doHtml(tab, m, cur) + mktNumsHtml(m) + playbookHtml(m) + behind(mapHtml(m) + newSourcesHtml(m) + reviewsHtml(m)
       + fold("src", "Every source, month by month", parts.mkt) + fold("platmoney", "Marketing money by platform, 2026 and the plan", ovPlatforms())
-      + (has ? fold("goals2", "The monthly marketing review: goals and projects", keyNumbersHtml() + projectsHtml()) : "");
-    if (tab === "hr") return todoHtml(tab, m, cur) + parts.ops + once(hireHtml()) + hrSalesHtml();
-    if (tab === "finance") return todoHtml(tab, m, cur) + parts.fin + parts.qual + parts.price + mxHtml();
+      + (has ? fold("goals2", "The monthly marketing review: goals and projects", keyNumbersHtml() + projectsHtml()) : ""));
+    if (tab === "hr") return went + doHtml(tab, m, cur) + behind(parts.ops + once(hireHtml()) + hrSalesHtml());
+    if (tab === "finance") return went + doHtml(tab, m, cur) + behind(parts.fin + parts.qual + parts.price + mxHtml());
     const i = OP_MONTHS.indexOf(m);
     return '<section class="asp-todo asp-todo-ov"><h2>What to do in ' + esc(mLong(m)) + '</h2><div class="asp-pl-cards asp-pl-one">' + monthCard(m, i, cur) + "</div></section>"
       + trackHtml() + leversHtml() + overviewHtml() + splitHtml() + inputsHtml() + fold("months", "Every month's steps, December to September", timelineHtml(cur));
@@ -2824,6 +3100,7 @@
     host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap) + verdictHtml(cur) + basePickHtml() + tabsHtml(tab) + monthPickHtml(m, cur)
       + '<div class="asp-tab" role="tabpanel" id="opTabPanel" aria-labelledby="opTab-' + tab + '">' + tabBody(tab, m, cur) + "</div>" + foot + "</div>";
     bindTabs(host);
+    bindLoop(host);
     bindReview(host);
     bindOp(host);
     foldBind(host);
@@ -2841,18 +3118,20 @@
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
         // (the Operating Plan's tables likewise: the page never blocks before they exist)
-        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1, op_bads: 1, op_lev: 1, op_track: 1, op_rv: 1 };
-        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz, opba, oplv, optr, oprv] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip", "op_bads", "op_lev", "op_track", "op_rv"]
+        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1, op_bads: 1, op_lev: 1, op_track: 1, op_rv: 1, op_res: 1, op_ana: 1 };
+        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz, opba, oplv, optr, oprv, opres, opana] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip", "op_bads", "op_lev", "op_track", "op_rv", "op_res", "op_ana"]
           .map(k => soft[k] ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
         S.op = opPrep(opm, opa, opr, opo, opx, opb, opz, opba);
         S.op.lev = (oplv || []).map(opConv);
         S.op.track = (optr || []).map(opConv);
         S.op.rv = (oprv || []).map(opConv);
+        S.op.res = (opres || []).map(resConv);
+        S.op.ana = (opana || []).map(resConv);
         S.opStopC = {};
         S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
-        await Promise.all([loadReview(), loadInputs()]);
+        await Promise.all([loadReview(), loadInputs(), loadTicks()]);
       } catch (e) {
         RSC.failed(host, { title: "GigAI couldn't load", error: String(e && e.message || e), onRetry: () => this.render(host) });
         return;
@@ -3141,6 +3420,24 @@
       ".asp-todo h2{font-size:16px;margin:0;color:var(--ink)}",
       ".asp-todo-wk{margin-top:10px;padding-top:10px;border-top:1px solid var(--line-2);display:grid;gap:6px}",
       ".asp-todo-ov{border-left-width:1px}",
+      /* the results loop and the Analysis tab (4 Dec 2026) */
+      ".asp-lp{margin:8px 0 14px}",
+      ".asp-lp h2{font-size:16px;margin:0 0 4px;color:var(--ink)}",
+      ".asp-lp-went{background:var(--panel);border:1px solid var(--line-2);border-radius:14px;padding:12px 16px 14px}",
+      ".asp-lp-sum{font-size:14px;line-height:1.55;color:var(--ink);margin:2px 0 8px;max-width:120ch}",
+      ".asp-lt{width:100%}",
+      ".asp-lt td{vertical-align:top}",
+      ".asp-lt td:first-child{white-space:normal;min-width:240px;max-width:60ch}",
+      ".asp-lp-sub td:first-child{padding-left:26px;color:var(--muted)}",
+      ".asp-lp-res{font-size:12.5px;color:var(--muted);margin-top:2px}",
+      ".asp-lp-to{display:block;font-size:12px;color:var(--muted);font-weight:400}",
+      ".asp-lp-ticks{display:inline-flex;gap:4px;margin-left:6px}",
+      ".asp-tick{font:inherit;font-size:12px;padding:2px 8px;border:1px solid var(--line-2);border-radius:999px;background:var(--panel);color:var(--muted);cursor:pointer}",
+      ".asp-tick.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}",
+      ".asp-tick:focus-visible{outline:2px solid var(--brand);outline-offset:1px}",
+      ".asp-ana{margin:0 0 22px}",
+      ".asp-ana-m{font-size:14px;margin:14px 0 6px;color:var(--ink)}",
+      ".asp-ana-pick{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 8px}",
       ".asp-pl-cards.asp-pl-one{display:block;margin-top:10px}",
       ".asp-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:4px 0 14px}",
       ".asp-num{background:var(--panel-2);border-radius:12px;padding:10px 14px;min-width:0}",

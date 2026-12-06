@@ -17,7 +17,7 @@
     if (!RS.DATASETS.truck_day) {
       RS.DATASETS.truck_day = {
         table: "mart_truck_day",
-        cols: ["Day", "ym", "Jobs", "Owned Jobs", "Rental Jobs", "Other Jobs",
+        cols: ["Day", "ym", "Company", "Jobs", "Owned Jobs", "Rental Jobs", "Other Jobs",
                "No Truck Jobs", "Owned Used", "Rental Used", "Revenue",
                "Rental Revenue"],
       };
@@ -25,7 +25,7 @@
     if (!RS.DATASETS.truck_cost) {
       RS.DATASETS.truck_cost = {
         table: "mart_truck_cost",
-        cols: ["ym", "Fleet Size", "Fleet Working", "Insurance", "Parking",
+        cols: ["ym", "Company", "Fleet Size", "Fleet Working", "Insurance", "Parking",
                "Maintenance", "Financing",
                "Fuel Card", "Fuel WEX", "Rental Ryder", "Rental Penske",
                "Rental Enterprise", "Rental U-Haul", "Rental Other"],
@@ -34,7 +34,7 @@
     if (!RS.DATASETS.truck_unit) {
       RS.DATASETS.truck_unit = {
         table: "mart_truck_unit",
-        cols: ["ym", "Unit", "Ownership", "Days Worked", "Jobs", "Revenue"],
+        cols: ["ym", "Company", "Unit", "Ownership", "Days Worked", "Jobs", "Revenue"],
       };
     }
   }
@@ -131,7 +131,12 @@
 
       return Promise.all([
         RS.load("truck_day"), RS.load("truck_cost"), RS.load("truck_unit"),
-      ]).then(([days, costs, units]) => {
+      ]).then(([allDays, allCosts, allUnits]) => {
+        /* ZIP TO ZIP MOVING ONLY (4 Dec 2026). The marts carry a Company since Tuji Moving's
+           Penske rentals ($31k in 2026) were read as ours. A row without the column is a mart
+           from before that change, kept so the page never blanks between deploys. */
+        const ours = r => r.Company == null || r.Company === "Zip to Zip";
+        const days = allDays.filter(ours), costs = allCosts.filter(ours), units = allUnits.filter(ours);
         if (!days.length || !costs.length) {
           host.innerHTML = '<div class="panel">The truck marts have not been built yet — '
             + "they arrive with the next pipeline run.</div>";
@@ -285,6 +290,8 @@
           const how = `<p>Owning versus renting, measured on our own closings and our own card
                  spend. Every job names the truck that did it — a fleet number or a rental
                  company — so a truck-day is a fact here, not an estimate.</p>
+            <p>Zip To Zip Moving's jobs and spend only: Tuji Moving's rentals (its Penske
+                 trucks) and the Boston and Virginia MD jobs are left out.</p>
             <h3>This period</h3>
             <p>A rented truck-day cost <b>${money1(M.rentPerDay)}</b>; a day on a truck we
                 own cost <b>${money1(M.ownPerDay)}</b> — but that owned figure carries the
