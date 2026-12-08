@@ -8581,7 +8581,11 @@ const AREA_PLAN_PAGE = {
           planMax();
           scSolve();          // the plan's per-pool scaling: on the page it runs with the repaint (repaintPlan)
           const N = FC.year ? nextCalc() : null;
-          out = N ? areaRows(N, "Zip").map(r => ({ zip: String(r.key), st: r.st, tier: r.tier, planJobs: r.planJobs, budget: r.budget })) : null;
+          // the place too (7 Dec 2026): the Operating Plan puts each Tier 1-3 zip on its nearest base's account
+          out = N ? areaRows(N, "Zip").map(r => ({ zip: String(r.key), st: r.st, tier: r.tier, planJobs: r.planJobs, budget: r.budget,
+                                                  lat: num(r.a.Latitude), lon: num(r.a.Longitude), city: r.a.City || "", county: r.a.County || "" })) : null;
+          // ...and the Target Map's own tier colours, so the two maps can't look different
+          if (out) out.colors = tierColors();
           if (out) out.plan = { states: N.rows.map(r => ({ st: r.st, cells: r.cells.map(c => ({ ym: c.ym, jobs: c.jobs || 0, shoulder: !!c.shoulder })) })),
                                 pools: (N.pools || []).map(p => ({ pk: p.pk, peak: p.peak })), crews: SC.crews || {}, rate: POOL_RATE,
                                 tot: { jobs: N.tot.jobs, leads: N.tot.leads, mkt: N.tot.mkt, revenue: N.tot.revenue, peak: N.tot.peak },
