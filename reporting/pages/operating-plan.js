@@ -67,6 +67,9 @@
     "Jobs No Push", "Search Plan", "Search Bookings", "Booked Now", "Booked LY", "Final LY", "Pace", "Book Need", "No Budget", "Angi", "Paid Need", "Desk Rate", "Leads Need", "Leads Have", "Ads", "Ads Now",
     "Gap Jobs", "Gap Points", "Reps Need Target", "Reps Need Real", "Reps Have", "Hires", "Desk Default", "Desk Typed", "Leads All", "Jobs LY", "Leads Target", "Need Season", "Return Plan", "Return LY", "Return No Google", "Ads No Google", "Jobs Unproven", "Google Bk", "Google $", "Paid Tested Bk", "Paid Tested $",
     "Paid Untested Bk", "Paid Untested $", "Free LY", "Google LY", "Google LY $", "Paid LY", "Paid LY $",
+    // the aims chain (8 Dec 2026): the booking target, the dead-lead budget and last year's same month
+    "Book Plan", "Rate Need", "Rate Plan", "Rate LY", "Rate Aim", "Aim Held", "Book Aim", "Jobs Aim", "Leads Short",
+    "Dead Budget", "Dead Share", "Dead Per Book", "Leads LY", "Book LY", "Dead LY", "Dead Share LY", "Dead Per Book LY",
     "Bill", "Contribution", "Profit Target", "Profit Levers", "Crews Typed", "Floor Typed", "Update Date"] };
   DS.op_ads = { table: "mart_opplan_ads", cols: ["Month", "Platform", "State", "Pool", "Spend Now", "Spend Base", "Spend Plan", "Bookings Base",
     "Bookings Plan", "Mult", "Why", "Cap", "Leads Plan", "Billed Plan"] };
@@ -2076,6 +2079,47 @@
   const OP_SHORT = { "NJ+NY": "NJ", "PA+DE+MD": "PA", "CT+MA+RI": "CT" };
   const OP_RETURN_FLOOR = 0.8;                       // a month's return in red under 80% of last year's (src/op_plan.py RETURN_FLOOR)
   /* the department plan's parts, month by month (every base together), now spread over the department tabs */
+  /* THE BOOKING TARGET AND THE DEAD LEADS (8 Dec 2026). His words: "its aim and not real forecast thing"; "i want to
+     stabilize in april and go higher and higher"; "it is very important to me to budget the dead leads quantity too". Every
+     month's target is a share of ALL its leads; from April it never drops; the dead leads are what the target leaves, shown
+     beside last year's same month. The company's numbers, every area together. */
+  function aimHtml() {
+    // this table's season starts in April (op_plan.AIM_SEASON_FROM: "from April the target never drops"), not in May
+    const AIM_FROM = "2027-04";
+    const ms = OP_MONTHS, A = m => opRow(m, "All"), sc = m => (m >= AIM_FROM ? " asp-dp-s" : "");
+    if (!ms.some(m => num(A(m)["Rate Aim"]) != null)) return "";
+    const g = (m, k) => num(A(m)[k]);
+    const head = "<tr><th></th>" + ms.map(m => '<th class="num' + sc(m) + '">' + esc(mShort(m)) + "</th>").join("") + "</tr>";
+    const row = (label, f) => "<tr><td>" + label + "</td>" + ms.map(m => '<td class="num' + sc(m) + '">' + f(m) + "</td>").join("") + "</tr>";
+    const sub = t => '<tr><td colspan="' + (ms.length + 1) + '"><b>' + t + "</b></td></tr>";
+    const one = v => (v == null || !isFinite(v) ? "—" : (Math.round(v * 10) / 10).toFixed(1));
+    const better = (m, k) => { const v = g(m, k), l = g(m, k + " LY"); return v != null && l != null && v > l + 1e-9; };
+    const anyHeld = ms.some(m => g(m, "Aim Held") === 1);
+    const body = row("Leads planned", m => int0(g(m, "Leads All")))
+      + row("Booking target", m => "<b>" + pct1(g(m, "Rate Aim")) + "</b>" + (g(m, "Aim Held") === 1 ? " *" : ""))
+      + row("Bookings at the target", m => int0(g(m, "Book Aim")))
+      + row("Dead leads budget", m => int0(g(m, "Dead Budget")))
+      + row("Dead leads, share of leads", m => (better(m, "Dead Share") ? '<span class="asp-neg">' + pct1(g(m, "Dead Share")) + "</span>" : pct1(g(m, "Dead Share"))))
+      + row("Dead leads per booking", m => (better(m, "Dead Per Book") ? '<span class="asp-neg">' + one(g(m, "Dead Per Book")) + "</span>" : one(g(m, "Dead Per Book"))))
+      + sub("Last year, same month")
+      + row("Leads", m => int0(g(m, "Leads LY")))
+      + row("Booked", m => pct1(g(m, "Rate LY")))
+      + row("Dead leads", m => int0(g(m, "Dead LY")))
+      + row("Dead leads, share of leads", m => pct1(g(m, "Dead Share LY")))
+      + row("Dead leads per booking", m => one(g(m, "Dead Per Book LY")));
+    return '<section class="asp-ov-row asp-dp-sec"><div class="asp-ov-h"><b>Booking target and dead leads</b><span>the share of all leads Sales books, and the leads that end without a booking · every area together</span></div>'
+      + '<p class="asp-mx-p">From April the target never drops; dead leads must be a smaller share than last year every month.</p>'
+      + '<div class="asp-dp-wrap"><table class="asp-dp"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>"
+      + '<p class="asp-mx-n">Every lead counts: paid, Angi and the ones that come with no ad money. The number of dead leads can be higher than last year, because the plan brings more leads; their share and the dead leads per booking are what must come down.'
+      + (anyHeld ? " * the target is held at the month before: from April it never drops." : "") + "</p></section>";
+  }
+  /* Marketing's part of the same chain: the leads the booking target can't carry (the crews' need asks for more bookings
+     than the target books from the plan's leads) */
+  function leadsShortHtml(m) {
+    const r = opRow(m, "All"), n = num(r["Leads Short"]), L = num(r["Leads All"]);
+    if (!(n >= 0.5) || L == null) return "";
+    return '<p class="asp-mx-p"><b>Find ' + int0(n) + " more leads in " + esc(mShort(m)) + "</b>: the plan's sources bring " + int0(L) + "; the booking target can't carry it.</p>";
+  }
   function deptParts() {
     const ms = OP_MONTHS, sc = m => (m >= OP_SEASON_FROM ? " asp-dp-s" : "");
     const head = "<tr><th></th>" + ms.map(m => '<th class="num' + sc(m) + '">' + esc(mShort(m)) + "</th>").join("") + "</tr>";
@@ -2113,7 +2157,7 @@
       + row("Jobs a crew (plan)", m => { const c = opCrewsAll(m).v; return c ? n1(got(m) / c) : "—"; })));
     // sales
     const dk = i => (i >= 0 && i < ms.length ? opDesk(ms[i]).v || 0 : 0), dAdd = i => (i ? Math.max(0, dk(i) - dk(i - 1)) : 0);
-    const sales = sec("Sales", "70% of leads to experienced salespeople, Angi and overflow to the new ones; book at least 17.2% (the Season 2027 plan)", tbl(
+    const sales = sec("Sales", "70% of leads to experienced salespeople, Angi and overflow to the new ones; each month's booking target is in the table above", tbl(
       row("Salespeople", (m, i) => int0(dk(i)) + (i ? opChgHtml(dk(i), dk(i - 1), "abs") : ""))
       + row("New salespeople start", (m, i) => dash(dAdd(i) ? "+" + int0(dAdd(i)) : ""))
       + row("HR recruits salespeople", (m, i) => dash(i + 1 < ms.length && dAdd(i + 1) ? int0(dAdd(i + 1)) : ""))
@@ -3118,8 +3162,8 @@
     const behind = html => fold("behind-" + tab, "The numbers behind it", html);
     if (tab === "dispatch") return went + doHtml(tab, m, cur) + dispNums() + behind(baseTableHtml(m) + hireHtml() + once(trackHtml() || standHtml())
       + fold("target", "The target, month by month", parts.target));
-    if (tab === "sales") return went + doHtml(tab, m, cur) + behind(once(trackHtml()) + parts.sales + '<section class="asp-ov-row">' + estHtml() + "</section>");
-    if (tab === "marketing") return went + doHtml(tab, m, cur) + mktNumsHtml(m) + playbookHtml(m) + behind(mapHtml(m) + newSourcesHtml(m) + reviewsHtml(m)
+    if (tab === "sales") return went + doHtml(tab, m, cur) + aimHtml() + behind(once(trackHtml()) + parts.sales + '<section class="asp-ov-row">' + estHtml() + "</section>");
+    if (tab === "marketing") return went + doHtml(tab, m, cur) + mktNumsHtml(m) + leadsShortHtml(m) + playbookHtml(m) + behind(mapHtml(m) + newSourcesHtml(m) + reviewsHtml(m)
       + fold("src", "Every source, month by month", parts.mkt) + fold("platmoney", "Marketing money by platform, 2026 and the plan", ovPlatforms())
       + (has ? fold("goals2", "The monthly marketing review: goals and projects", keyNumbersHtml() + projectsHtml()) : ""));
     if (tab === "hr") return went + doHtml(tab, m, cur) + behind(parts.ops + once(hireHtml()) + hrSalesHtml());
