@@ -1092,15 +1092,14 @@
      areas; the numbers he types (crews, jobs a crew, salespeople) sit under it; every table is folded below. The steps
      are worked out here from the plan's own rows (mart_opplan_month / _ads / _reads), so they follow every typed change
      after the hourly run. Price steps are the owner's plan (1 Dec: a January NJ + NY test; "feed the crew on off season
-     and increase the prices on season"): planned, not live, and the page says so. */
+     and increase the prices on season"): planned, not live, and the page says so.
+     PRICES ON HOLD (9 Dec 2026), the owner's words: "don't touch pricing yet", and of the January step "Hold it too". The
+     plan has no price steps until the owner says so: the January "Min + no surcharges" step, the NJ + NY test and the
+     season's higher prices are all held. OP_PRICE stays as the place a month's price step goes when prices come back. */
   const OP_SEASON_FROM = "2027-05";                         // May–September share one card
   const OP_GL_CAP = 19500;                                  // Google Local's monthly account cap since Apr 2026 (src/op_plan.py)
-  const OP_PRICE = {
-    "2027-01": "Winter price test in NJ + NY: about 15% cheaper for moves 1 Jan – 15 Feb; PA and CT to compare",
-    "2027-02": "Read the price test: if it booked more jobs, cheaper prices on slow winter days everywhere",
-    "2027-03": "Set the season's higher prices for May–September",
-  };
-  const OP_PRICE_SEASON = "Higher season prices: cheaper in winter to feed the crews, more in the season";
+  const OP_PRICE = {};
+  const OP_PRICE_HOLD = "Prices stay as they are: no price change until the owner says so (9 Dec)";
   const PLAT = { "Post Card": "Postcards" };
   const platName = p => PLAT[p] || p;
 
@@ -1232,8 +1231,8 @@
       + salesLines(m, i, cur).map(t => step("Sales", "sales", t)).join("")
       + (searchLine(m, i) ? step("Ads", "ads", searchLine(m, i)) : "")
       + adLines(ad).map(t => step("Ads", "ads", t)).join("")
-      + (OP_PRICE[m] ? step("Price", "price", OP_PRICE[m], "planned") : "");
-    const foot = '<div class="asp-pl-foot">Ad money ' + kk(num(r.Ads)) + " · profit about " + kk(num(r["Profit Levers"])) + "</div>";
+      + (OP_PRICE[m] ? step("Price", "price", OP_PRICE[m], "planned") : isCur || (i === 0 && m > cur) ? step("Price", "price", OP_PRICE_HOLD, "on hold") : "");
+    const foot ='<div class="asp-pl-foot">Ad money ' + kk(num(r.Ads)) + " · profit about " + kk(num(r["Profit Levers"])) + "</div>";
     return '<section class="asp-pl-card' + (isCur ? " asp-pl-cur" : "") + (past ? " asp-pl-done" : "") + '">' + head + '<ul class="asp-pl-steps">' + steps + "</ul>" + foot + "</section>";
   }
   /* a month that has ended counts its real jobs (as the chart and the month cards do, and as the engine's profit does) */
@@ -1260,7 +1259,7 @@
       + (L.length ? step("Sales", "sales", int0(Math.max(...dk)) + " salespeople, ~" + int0(Math.min(...L)) + "–" + int0(Math.max(...L)) + " leads each") : "")
       + (srch.length ? step("Ads", "ads", "Google search " + kRange(Math.min(...srch), Math.max(...srch)) + " a month (about +" + int0(Math.min(...sbk)) + "–" + int0(Math.max(...sbk)) + " bookings a month)") : "")
       + step("Ads", "ads", kRange(Math.min(...ads), Math.max(...ads)) + " a month in all" + (ev.length ? "; " + ev.join("; ") : ""))
-      + step("Price", "price", OP_PRICE_SEASON, "planned");
+      + step("Price", "price", OP_PRICE_HOLD, "on hold");
     return '<section class="asp-pl-card asp-pl-season' + (ms.includes(cur) ? " asp-pl-cur" : "") + '"><div class="asp-pl-mh"><h3>' + esc(mShort(ms[0])) + " – " + esc(mLong(ms[ms.length - 1])) + "</h3></div>"
       + '<div class="asp-pl-ms"><b>' + int0(need) + " jobs: the Season 2027 plan</b> · " + (ms.some(m => opDone(m, cur) != null) ? "done and planned ~" : "plan brings ~") + int0(got) + (ly ? " · last year " + int0(ly) : "") + "</div>"
       + rows + '<ul class="asp-pl-steps">' + steps + '</ul><div class="asp-pl-foot">Ad money ' + bigK(sumOf(ms, m => num(opRow(m, "All").Ads))) + " in all · profit about "
@@ -1270,7 +1269,7 @@
     const early = OP_MONTHS.filter(m => m < OP_SEASON_FROM), season = OP_MONTHS.filter(m => m >= OP_SEASON_FROM);
     return '<h2 class="asp-h2">Month by month</h2><div class="asp-pl-cards">' + early.map((m, i) => monthCard(m, i, cur)).join("") + seasonCard(season, cur) + "</div>"
       + '<p class="asp-lead asp-pl-note">Each card: the crews you plan, the jobs they need, what the plan brings, and that month\'s steps. '
-      + "Price steps are planned, not live. Ad steps are a recommendation for marketing; nothing here changes an ad account, a price or the software.</p>";
+      + "Prices are on hold: the plan has no price steps until the owner says so. Ad steps are a recommendation for marketing; nothing here changes an ad account, a price or the software.</p>";
   }
 
   /* ---------------------------------------------------------------- the overview (2 Dec 2026)
@@ -2183,7 +2182,7 @@
         + row("Complaints", m => int0(num(ovA(m).Complaints)) + pctOf(m, "Complaints"))
         + row("Money back on complaints", m => kk(num(ovA(m).Refunds))))) : "";
     // price and finance
-    const price = sec("Price", "planned, not live", tbl(row("Step", m => (OP_PRICE[m] ? '<span class="asp-dp-txt">' + esc(OP_PRICE[m]) + "</span>" : m === "2027-06" ? '<span class="asp-dp-txt">Prices up where crews are full</span>' : ""))));
+    const price = sec("Price", "on hold since 9 Dec", tbl(row("Step", m => (OP_PRICE[m] ? '<span class="asp-dp-txt">' + esc(OP_PRICE[m]) + "</span>" : m === ms[0] ? '<span class="asp-dp-txt">' + esc(OP_PRICE_HOLD) + "</span>" : ""))));
     const fin = sec("Finance", "the plan's profit: jobs × the month's bill at 69%, less $500 a job, ads and $69k overhead", tbl(
       row("Revenue", m => bigK((got(m) || 0) * (num(opRow(m, "All").Bill) || 0)))
       + row("Marketing", m => kk(num(opRow(m, "All").Ads)))
