@@ -99,6 +99,9 @@
     "Expected", "LY", "Through", "Status", "Result Label", "Result Value", "Result LY", "Tick", "Frozen At", "Update Date"] };
   DS.op_ana = { table: "mart_opplan_analysis", cols: ["Id", "Section", "Month", "Name", "Area", "Pos", "Leads", "Leads LY", "Booked", "Booked LY", "Rate", "Rate LY",
     "Z", "Lead Part", "Mix Part", "Rate Part", "Low", "Mid", "High", "Value", "Value LY", "Plan", "N", "Verdict", "Text"] };
+  // 9 Dec 2026, his charter's Monday plan: last week against the plan, this week's moves and his questions (src/op_monday.py)
+  DS.op_week = { table: "mart_opplan_week", cols: ["Week", "Section", "Pos", "Label", "Value", "Compare", "Status", "Text", "Update Date"] };
+  DS.op_mq = { table: "opplan_monday_q", cols: ["Week", "Pos", "Question", "Options", "Recommended", "Status", "Answer", "Created", "Updated"] };
   DS.op_over = { table: "mart_opplan_overview", cols: ["Month", "Pool", "Platform", "Kind", "Crews", "Sales", "Ads", "Leads", "Jobs", "Jobs Need", "Profit", "Ads Est",
     "Reviews", "Paid Reviews", "Complaints", "Refunds", "Qualified", "Booked", "Paid Count", "Crews Idle"] };
   for (const k in DS) if (!RS.DATASETS[k]) RS.DATASETS[k] = Object.assign({ dateCols: {}, defaultDate: null }, DS[k]);
@@ -2621,7 +2624,7 @@
      reading the bases picked and one month, each opening with what that department does that month. The tab is kept for
      the visit and in the address (#page=operating-plan&tab=marketing). */
   // 4 Dec 2026, his words: "i missed the whole plan in one thing now": the whole plan, every department on one page, first
-  const OP_TABS = [["all", "Whole plan"], ["overview", "Overview"], ["dispatch", "Dispatch and crews"], ["sales", "Sales"], ["marketing", "Marketing"], ["hr", "HR"], ["finance", "Finance"], ["analysis", "Analysis"]];
+  const OP_TABS = [["all", "Whole plan"], ["monday", "This Monday"], ["overview", "Overview"], ["dispatch", "Dispatch and crews"], ["sales", "Sales"], ["marketing", "Marketing"], ["hr", "HR"], ["finance", "Finance"], ["analysis", "Analysis"]];
   const OP_TAB_DEPT = { dispatch: ["Operations"], sales: ["Sales"], marketing: ["Marketing"], hr: [], finance: ["Finance", "Price"] };
   function opTab() {
     const ok = k => OP_TABS.some(t => t[0] === k);
@@ -3139,11 +3142,52 @@
     host.querySelectorAll("[data-anam]").forEach(b => b.onclick = () => { S.anaM = b.getAttribute("data-anam"); keep(); });
     host.querySelectorAll("[data-anaa]").forEach(b => b.onclick = () => { S.anaArea = b.getAttribute("data-anaa"); keep(); });
   }
+  /* ================================================================ This Monday (9 Dec 2026)
+     His charter for GigAI (8 Dec 2026): every Monday, last week's numbers against the plan, this week's moves and his
+     questions as multiple choice; "lets start with Slack and page and see how it goes". The rows come ready in plain words
+     from src/op_monday.py (mart_opplan_week, rebuilt every hour); his questions from opplan_monday_q, which the GigAI chat
+     fills during the week. Reporting only: nothing here changes anything. Reachable as #page=operating-plan&tab=monday. */
+  function mondayHtml() {
+    const rows = S.op.week || [], sec = k => rows.filter(r => r.Section === k).sort((a, b) => a.Pos - b.Pos);
+    if (!rows.length) return '<div class="asp-warn2">This Monday\'s plan arrives with the next hourly update.</div>';
+    const wk = String(rows[0].Week || "").slice(0, 10), upd = String(rows[0]["Update Date"] || "");
+    const dash = v => (v == null || v === "" ? "—" : esc(v));
+    const MONEY = "Ad money: ";
+    const line = (r, cut) => "<tr><td>" + esc(cut ? String(r.Label || "").slice(cut) : r.Label) + (r.Text ? '<div class="asp-lp-res">' + esc(r.Text) + "</div>" : "")
+      + '</td><td class="num"><b>' + dash(r.Value) + "</b></td><td>" + dash(r.Compare) + "</td><td>" + (r.Status ? resPill(r.Status) : "") + "</td></tr>";
+    const table = (h, body) => '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>' + h[0] + '</th><th class="num">' + h[1] + "</th><th>" + h[2]
+      + "</th><th>" + h[3] + "</th></tr></thead><tbody>" + body + "</tbody></table></div>";
+    const lw = sec("last_week"), top = lw.filter(r => String(r.Label || "").indexOf(MONEY) !== 0), money = lw.filter(r => String(r.Label || "").indexOf(MONEY) === 0);
+    const mv = sec("moves"), mon = ((top.find(r => / moves booked so far$/.test(r.Label || "")) || {}).Label || "the month").replace(/ moves booked so far$/, "");
+    // his questions: the table the GigAI chat fills (fresh), else the rows the hourly run copied from it
+    const live = (S.op.mq || []).filter(q => q.Status === "open").sort((a, b) => String(a.Week).localeCompare(String(b.Week)) || a.Pos - b.Pos);
+    const qs = live.length || (S.op.mq || []).length ? live
+      : sec("questions").map(r => ({ Question: r.Label, Options: r.Value, Recommended: num(r.Compare) || 0 }));
+    const done = (S.op.mq || []).filter(q => q.Status === "answered" && String(q.Week || "").slice(0, 10) === wk).sort((a, b) => a.Pos - b.Pos);
+    const qHtml = qs.map((q, i) => { const opts = String(q.Options || "").split("|").filter(Boolean), rec = q.Recommended || 0;
+      return '<div class="asp-mq"><div class="asp-mq-q">' + (i + 1) + ". " + esc(q.Question) + '</div><ol class="asp-mq-o" type="A">' + opts.map((o, j) => "<li>" + esc(o)
+        + (j === rec ? ' <span class="rs-pill ok">recommended</span>' : "") + "</li>").join("") + "</ol></div>"; }).join("");
+    const doneHtml = done.length ? '<p class="asp-lead">Answered this week: ' + done.map(q => esc(q.Question) + " <b>" + esc(q.Answer || "") + "</b>").join(" · ") + "</p>" : "";
+    return '<section class="asp-lp asp-lp-went"><h2>Last week, and ' + esc(mon) + " so far</h2>"
+      + '<p class="asp-lp-sum">The week of ' + esc(dShort(wk)) + ": last week is the Monday to Sunday before it, against the same weekdays a year earlier. "
+      + "Zip To Zip Moving only" + (upd ? "; last checked " + esc(dShort(upd)) + " " + esc(upd.slice(11, 16)) + " UTC" : "") + ".</p>"
+      + table(["Measure", "Now", "Against", "Status"], top.map(r => line(r)).join(""))
+      + (money.length ? '<h2 class="asp-mon-h">Ad money this month, against each marketing step</h2>'
+        + '<p class="asp-lp-sum">A dash is money the data can\'t see yet (a feed that hasn\'t reported, or an invoice past the bank ledger\'s last day), never $0.</p>'
+        + table(["Step", "So far", "Target", "Status"], money.map(r => line(r, MONEY.length)).join("")) : "") + "</section>"
+      + '<section class="asp-todo asp-lp"><h2>This week\'s moves</h2>' + (mv.length
+        ? '<p class="asp-lp-sum">This month\'s steps that are not done and not on track, at most six: each department\'s first before any second. Every step is on its department\'s tab.</p>'
+          + table(["Step", "So far", "Where it should be", "Status"], mv.map(r => line(r)).join(""))
+        : '<p class="asp-lp-sum">Every step the data can read is done or on track.</p>') + "</section>"
+      + '<section class="asp-lp asp-lp-went"><h2>Questions for you</h2>' + (qs.length
+        ? '<p class="asp-lp-sum">Multiple choice, GigAI\'s recommendation marked. Answer in the GigAI chat with the letter.</p>' + qHtml
+        : '<p class="asp-lp-sum">No open questions this week.</p>') + doneHtml + "</section>";
+  }
   function tabBody(tab, m, cur) {
     if (tab === "all") {                                 // every department, in order, on one page; each section once
       S.allMode = true;
       try {
-        return OP_TABS.filter(([k]) => k !== "all" && k !== "analysis").map(([k, t]) => '<section class="asp-all-sec"><h2 class="asp-h2 asp-all-h">' + esc(t) + "</h2>"
+        return OP_TABS.filter(([k]) => k !== "all" && k !== "analysis" && k !== "monday").map(([k, t]) => '<section class="asp-all-sec"><h2 class="asp-h2 asp-all-h">' + esc(t) + "</h2>"
           + tabBody(k, m, cur) + "</section>").join("");
       } finally { S.allMode = false; }
     }
@@ -3158,6 +3202,7 @@
     // 4 Dec 2026, "for departments, it should be simple": how last month went, this month's steps with their checks, and
     // the rest under one fold (the marketing playbook stays open: it is how each step is done)
     if (tab === "analysis") return analysisHtml();
+    if (tab === "monday") return mondayHtml();
     const went = m === cur ? wentHtml(tab, cur) : "";
     const behind = html => fold("behind-" + tab, "The numbers behind it", html);
     if (tab === "dispatch") return went + doHtml(tab, m, cur) + dispNums() + behind(baseTableHtml(m) + hireHtml() + once(trackHtml() || standHtml())
@@ -3203,7 +3248,7 @@
       return;
     }
     const cur = opCur(), tab = opTab(), m = opMonth();
-    host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap) + verdictHtml(cur) + basePickHtml() + tabsHtml(tab) + monthPickHtml(m, cur)
+    host.innerHTML = '<div class="asp">' + opHead() + provisionalHtml(d.cap) + verdictHtml(cur) + basePickHtml() + tabsHtml(tab) + (tab === "monday" ? "" : monthPickHtml(m, cur))
       + '<div class="asp-tab" role="tabpanel" id="opTabPanel" aria-labelledby="opTab-' + tab + '">' + tabBody(tab, m, cur) + "</div>" + foot + "</div>";
     bindTabs(host);
     bindLoop(host);
@@ -3224,8 +3269,8 @@
       try {
         // the monthly review's table is optional: until it is built the rest of the page still loads
         // (the Operating Plan's tables likewise: the page never blocks before they exist)
-        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1, op_bads: 1, op_lev: 1, op_track: 1, op_rv: 1, op_res: 1, op_ana: 1 };
-        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz, opba, oplv, optr, oprv, opres, opana] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip", "op_bads", "op_lev", "op_track", "op_rv", "op_res", "op_ana"]
+        const soft = { ap_kpi: 1, op_month: 1, op_ads: 1, op_reads: 1, op_over: 1, op_mx: 1, op_base: 1, op_zip: 1, op_bads: 1, op_lev: 1, op_track: 1, op_rv: 1, op_res: 1, op_ana: 1, op_week: 1, op_mq: 1 };
+        const [ch, st, mo, cv, cap, kpi, opm, opa, opr, opo, opx, opb, opz, opba, oplv, optr, oprv, opres, opana, opwk, opmq] = await Promise.all(["ap_channel", "ap_state", "ap_month", "ap_curve", "ap_cap", "ap_kpi", "op_month", "op_ads", "op_reads", "op_over", "op_mx", "op_base", "op_zip", "op_bads", "op_lev", "op_track", "op_rv", "op_res", "op_ana", "op_week", "op_mq"]
           .map(k => soft[k] ? RS.load(k).catch(() => []) : RS.load(k)));
         S.data = prep({ ch, st, mo, cv, cap });
         S.op = opPrep(opm, opa, opr, opo, opx, opb, opz, opba);
@@ -3234,6 +3279,8 @@
         S.op.rv = (oprv || []).map(opConv);
         S.op.res = (opres || []).map(resConv);
         S.op.ana = (opana || []).map(resConv);
+        S.op.week = (opwk || []).map(r => Object.assign({}, r, { Pos: num(r.Pos) }));
+        S.op.mq = (opmq || []).map(r => Object.assign({}, r, { Pos: num(r.Pos), Recommended: num(r.Recommended) }));
         S.opStopC = {};
         S.kpi = kpiIndex((kpi || []).map(r => Object.assign({}, r)));
         if (!S.month || !S.kpi[S.month]) S.month = defaultMonth();
@@ -3542,6 +3589,11 @@
       ".asp-tick{font:inherit;font-size:12px;padding:2px 8px;border:1px solid var(--line-2);border-radius:999px;background:var(--panel);color:var(--muted);cursor:pointer}",
       ".asp-tick.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}",
       ".asp-tick:focus-visible{outline:2px solid var(--brand);outline-offset:1px}",
+      /* This Monday (9 Dec 2026) */
+      ".asp-lp h2.asp-mon-h{margin-top:16px}",
+      ".asp-mq{border-top:1px solid var(--line-2);padding:10px 0 4px;max-width:120ch}",
+      ".asp-mq-q{font-size:14px;font-weight:600;color:var(--ink);line-height:1.5}",
+      ".asp-mq-o{margin:6px 0 4px;padding-left:26px;font-size:14px;line-height:1.7;color:var(--ink)}",
       ".asp-ana{margin:0 0 22px}",
       ".asp-ana-m{font-size:14px;margin:14px 0 6px;color:var(--ink)}",
       ".asp-ana-pick{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 8px}",

@@ -257,7 +257,10 @@
     // 2026-10-30 Facebook + Instagram per post, organic against paid (src/meta_page.py)
     mkt_mpost: { table: "ext_meta_post", cols: ["Post Id", "Platform", "Date", "Format", "Text", "Link", "Views", "Organic Views", "Paid Views",
                                                 "Reach", "Clicks", "Link Clicks", "Reactions", "Comments", "Shares", "Saves", "Profile Visits"] },
-    mkt_mad: { table: "ext_meta_ad", cols: ["Ad Id", "Ad Name", "Campaign", "Story Id", "Media Id", "Text"] },
+    // 2026-12-09 CallRail on its own (Giga's ask): counts per day x tracker, no names or phones (src/mkt_overview_mart.py)
+    mkt_calls: { table: "mart_mkt_callrail_day", cols: ["Date", "Company", "Tracker", "Source", "Calls", "Answered", "Missed",
+                                                       "Voicemail", "First Time", "Talk Seconds", "Booked"] },
+    mkt_mad: { table: "ext_meta_ad", cols: ["Ad Id", "Ad Name", "Campaign", "Story Id", "Media Id", "Text", "Thumbnail"] },
     mkt_mlife: { table: "ext_meta_ad_life", cols: ["Ad Id", "Platform", "Reach"] },
     mkt_mpd: { table: "ext_meta_ad_post_day", cols: ["Date", "Ad Id", "Platform", "Spend", "Impressions", "Reach", "Clicks", "Reactions", "Comments",
                                                      "Shares", "Saves", "Leads"] },
@@ -284,7 +287,7 @@
   // one tab per question a marketer asks. Settings left the tab bar: the "Data sources" pill in the
   // header opens it (S.tab "set"); Reviews became Reputation; Social & content is new.
   const TABS = [["ov", "Overview"], ["paid", "Paid ads"], ["seo", "Search & SEO"], ["web", "Website"],
-                ["rev", "Reputation"], ["soc", "Social & content"]];
+                ["calls", "Calls"], ["rev", "Reputation"], ["soc", "Social & content"]];
   // the Search and SEO tab's topics (2026-10-23, his pick: topic tabs), the last one remembered.
   // "Searches and demand" is the Organic Search page itself, hosted here since 2026-10-29.
   const SEO_TOPICS = [["ov", "Overview"], ["demand", "Searches and demand"], ["kw", "Keywords and pages"],
@@ -312,6 +315,11 @@
   const FAM_NOTE = {
     "ChatGPT": "leads include visitors from chatgpt.com answers, not only the ads",
   };
+  // a line under the channel's name, with no effect on its cards (9 Dec 2026: YouTube as its own line, Giga's ask)
+  const FAM_SUB = {
+    "YouTube": "Google Ads money that ran on YouTube (Performance Max); its leads, if any, count under Google",
+    "Google": "Google Ads money on search and the rest; what ran on YouTube has its own line",
+  };
   const PILL = { "Up to date": "ok", "Behind": "warn", "No data": "bad", "Not connected": "mute" };
 
   // module memory: survives a theme re-render, not a page load
@@ -322,7 +330,7 @@
   const P = { ads: [], lsaC: [], lsaL: [], meta: [], gpt: [], gsc: [], gscq: [], gsca: [], ahd: [], ahm: [], bl: [],
               ga4: [], ga4ch: [], demo: [], geo: [], conv: [], camp: {}, net: [], netc: [], gptad: [], gptads: {}, audit: null,
               issues: [], rc: [], rg: [], gscp: [], links: [], ga4ev: [], ga4dev: [], ga4lp: [], ga4u: {}, neg: [], marks: [],
-              gscqd: [], gscpd: [], reddit: [], li: [], lip: [], limix: [], lipost: [], tt: [], tto: [], ttvid: {}, ttvday: [], ttsrc: [], ttaud: [], utmc: [], fsrc: [], mform: [], mpost: [], mpd: [], msoc: [], mad: {}, mlife: {}, refdom: [], anchor: [], ctrace: [], brA: [], brM: [], brC: [],
+              gscqd: [], gscpd: [], reddit: [], li: [], lip: [], limix: [], lipost: [], tt: [], tto: [], ttvid: {}, ttvday: [], ttsrc: [], ttaud: [], utmc: [], fsrc: [], mform: [], mpost: [], mpd: [], msoc: [], calls: [], mad: {}, mlife: {}, refdom: [], anchor: [], ctrace: [], brA: [], brM: [], brC: [],
               ahU: [], ahQ: [],
               smOv: [], smOrg: [], smAs: [], smKw: [], smKwDay: null, smAud: [], smHist: [], smU: [], sm: {},
               first: {}, last: {}, err: {} };
@@ -809,6 +817,7 @@
       + ".mkd .mkd-mt th.grp{text-align:center}.mkd .mkd-mt .sep{border-left:1px solid var(--line-2)}"
       + ".mkd .mkd-mt thead tr:nth-child(2) th{top:36px}"
       + ".mkd .mkd-mt .mkd-post{min-width:300px;max-width:400px;white-space:normal}"
+      + ".mkd .mkd-mt .mkd-thumb{float:left;width:48px;height:48px;object-fit:cover;border-radius:6px;margin:2px 10px 2px 0;background:var(--panel-2)}"
       + ".mkd .mkd-mt .mkd-post a{color:var(--ink);font-weight:600;text-decoration:none}.mkd .mkd-mt .mkd-post a:hover{text-decoration:underline}"
       + ".mkd .mkd-mt .mkd-post .mko-sub{display:flex;align-items:center;gap:6px;margin-top:3px}"
       + ".mkd .mkd-thb{all:unset;cursor:pointer;font:inherit}.mkd .mkd-thb:hover,.mkd .mkd-thb.on{color:var(--ink)}"
@@ -1041,9 +1050,10 @@
 
   function famCell(f) {
     const href = "#page=source-report&src=" + encodeURIComponent(f.fam);
-    return '<a class="mko-go" href="' + esc(href) + '" title="Open ' + esc(f.fam)
-      + ' in Source Analysis">' + esc(f.fam) + "</a>"
-      + (FAM_NOTE[f.fam] ? '<div class="mko-sub">' + esc(FAM_NOTE[f.fam]) + "</div>" : "");
+    // YouTube is spend only (its leads count under Google), so there is no Source Analysis family to open
+    return (f.fam === "YouTube" ? '<span class="mko-go">' + esc(f.fam) + "</span>" : '<a class="mko-go" href="' + esc(href) + '" title="Open ' + esc(f.fam)
+      + ' in Source Analysis">' + esc(f.fam) + "</a>")
+      + (FAM_NOTE[f.fam] || FAM_SUB[f.fam] ? '<div class="mko-sub">' + esc(FAM_NOTE[f.fam] || FAM_SUB[f.fam]) + "</div>" : "");
   }
   function spendCell(f) {
     if (!f.paid) return '<span class="mko-sub">—</span>';
@@ -1868,8 +1878,12 @@
   // the Channels table's cost per booking for a platform's source family (2026-10-23: on every platform)
   function cpbKp(fam, pw, word, mark) {
     const f = famStat(fam, pw.a, pw.b);
-    return { label: "Cost per booking", value: f && f.cpb != null ? money0(f.cpb) + (mark || "") : "—",
+    // the Google Ads panel's spend is the whole account: its cost per booking counts the YouTube line's money too (9 Dec 2026)
+    const yt = fam === "Google" ? famStat("YouTube", pw.a, pw.b) : null, ytSp = yt && yt.spend ? yt.spend : 0;
+    const cpb = f && ytSp ? ratio((f.spend || 0) + ytSp, f.cBooked) : f ? f.cpb : null;
+    return { label: "Cost per booking", value: cpb != null ? money0(cpb) + (mark || "") : "—",
              sub: f ? fmtN(f.booked) + " booked of " + fmtN(f.leads) + " " + word + " leads"
+               + (ytSp >= 0.5 ? " · includes " + money0(ytSp) + " that ran on YouTube" : "")
                + (f.partner >= 0.5 ? " · leaves out " + money0(f.partner) + " partner (B2B) spend" : "") : "our side" };
   }
   function adsCampTable(rows, cur) {
@@ -2812,6 +2826,8 @@
       // per booking is the ad account's spend over the bookings filed under LinkedIn
       // (TikTok reads the same way, so a month the ledger has not reached still has a figure)
       if (k === "li" || k === "tt") o.cpb = f && f.cBooked && o.spend ? o.spend / f.cBooked : null;
+      // Google Ads' spend here is the whole account, YouTube included (9 Dec 2026: YouTube has its own Channels line)
+      if (k === "ads" && o.spend != null) o.cpb = f && f.cBooked ? o.spend / f.cBooked : null;
       // ChatGPT's filed leads hold its answers too: the ads' own result is what their UTM traced (Giga)
       if (k === "gpt") {
         const tr = utmTrace("gpt", w.a, w.bEff);
@@ -3550,7 +3566,7 @@
       eng: num(r.Reactions) + num(r.Comments) + num(r.Shares) + num(r.Saves) })).filter(r => r.d);
     P.mad = {};
     (t.mad || []).forEach(r => { P.mad[r["Ad Id"]] = { name: r["Ad Name"] || "", camp: r.Campaign || "", story: r["Story Id"] || "",
-      media: r["Media Id"] || "", text: r.Text || "" }; });
+      media: r["Media Id"] || "", text: r.Text || "", thumb: r.Thumbnail || "" }; });
     P.mlife = {};
     (t.mlife || []).forEach(r => { if (r.Reach != null && r.Reach !== "") P.mlife[r["Ad Id"] + "|" + r.Platform] = num(r.Reach); });
     indexPlat("mpd", t.mpd, r => ({ d: d10(r.Date), ad: r["Ad Id"], plat: r.Platform, cost: num(r.Spend), imp: num(r.Impressions),
@@ -3576,10 +3592,10 @@
       const x = byAd[id], info = P.mad[id] || {}, life = P.mlife[id + "|" + plat];
       const reach = !x.hasR ? 0 : life != null ? Math.min(x.days, life) : x.days;
       const key = (net === "Instagram" ? info.media : info.story) || info.story || "ad:" + id;
-      const g = groups[key] = groups[key] || { ads: 0, cost: 0, imp: 0, reach: 0, clk: 0, eng: 0, lead: 0, first: x.first, text: "", name: "" };
+      const g = groups[key] = groups[key] || { ads: 0, cost: 0, imp: 0, reach: 0, clk: 0, eng: 0, lead: 0, first: x.first, text: "", name: "", thumb: "" };
       g.ads++; g.cost += x.cost; g.imp += x.imp; g.reach += reach; g.clk += x.clk; g.eng += x.eng; g.lead += x.lead;
       if (x.first < g.first) g.first = x.first;
-      g.text = g.text || info.text; g.name = g.name || info.name;
+      g.text = g.text || info.text; g.name = g.name || info.name; g.thumb = g.thumb || info.thumb;
     });
     return { groups, other };
   }
@@ -3624,7 +3640,10 @@
     const pillOf = { Organic: "ok", Boosted: "info", "Ad only": "warn" };
     const row = r => {
       const words = r.text.length > 90 ? r.text.slice(0, 88) + "…" : r.text;
-      return '<tr><td class="mkd-post">' + (r.link ? '<a href="' + esc(r.link) + '" target="_blank" rel="noopener">' + esc(words) + "</a>" : esc(words))
+      // the ad's picture (9 Dec 2026, Giga's ask): Meta's links expire, so a dead one quietly goes away
+      const pic = r.paid && r.paid.thumb ? '<img class="mkd-thumb" src="' + esc(r.paid.thumb) + '" alt="" loading="lazy" '
+        + 'referrerpolicy="no-referrer" onerror="this.remove()">' : "";
+      return '<tr><td class="mkd-post">' + pic + (r.link ? '<a href="' + esc(r.link) + '" target="_blank" rel="noopener">' + esc(words) + "</a>" : esc(words))
         + '<span class="mko-sub">' + pill(r.kind, pillOf[r.kind]) + " " + esc([r.fmt, day(r.d)].filter(Boolean).join(" · "))
         + (r.paid && r.paid.ads > 1 ? " · " + r.paid.ads + " ads" : "") + "</span></td>" + cells(r.org, r.paid) + "</tr>";
     };
@@ -6090,6 +6109,45 @@
     }
     return { v: sum(rows, "users"), how: "a part month: daily users, summed" };
   }
+  /* CALLS (9 Dec 2026, Giga's ask: CallRail on its own; his "All three"). One line per source CallRail tracks: calls,
+     answered, missed, first-time callers, and the calls from callers who booked (the caller's phone belongs to a lead that
+     booked within 30 days of the call; a caller who rang three times counts three). Counts only: names and phones stay in
+     the warehouse (mart_mkt_callrail_day). */
+  function callsTab(w, cw) {
+    if (!P.calls.length) return { html: '<div class="panel"><p class="rs-hint">No CallRail calls are loaded yet.</p></div>' };
+    if (S.co && !P.calls.some(r => r.co === S.co))
+      return { html: '<div class="panel"><p class="rs-hint">CallRail tracks Zip to Zip\'s numbers only: ' + esc(S.co) + " has no calls here.</p></div>" };
+    const coOk = r => !S.co || r.co === S.co;
+    const pick = (a, b) => P.calls.filter(r => coOk(r) && r.d >= a && r.d <= b);
+    const rows = pick(w.a, w.bEff), prev = cw ? pick(cw.a, cw.b) : null;
+    const st = rs => ({ calls: sum(rs, "calls"), ans: sum(rs, "ans"), miss: sum(rs, "miss") + sum(rs, "vm"),
+      first: sum(rs, "first"), booked: sum(rs, "booked"), talk: sum(rs, "talk") });
+    const t = st(rows), p = prev ? st(prev) : null;
+    const was = {};
+    if (prev) groupBy(prev, r => r.src).forEach(x => { was[x.k] = sum(x.rows, "calls"); });
+    const by = groupBy(rows, r => r.src).map(x => Object.assign({ k: x.k, n: new Set(x.rows.map(r => r.tr)).size, was: was[x.k] }, st(x.rows)))
+      .filter(x => x.calls).sort((x, y) => y.calls - x.calls);
+    const mins = v => v ? (v / 60).toFixed(1) + " min" : "—";
+    const cols = [
+      { h: "Source", name: true, cell: r => esc(r.k) + (r.n > 1 ? '<span class="mko-sub">' + r.n + " numbers</span>" : "") },
+      { h: "Calls", num: true, cell: r => "<b>" + fmtN(r.calls) + "</b>"
+          + (cw ? '<span class="mko-sub">' + (r.was == null ? "—" : fmtN(r.was)) + " " + esc(cw.label) + "</span>" : "") },
+      { h: "Answered", num: true, cell: r => pct(ratio(r.ans, r.calls)) },
+      { h: "Missed", num: true, tip: "missed, abandoned and voicemail", cell: r => fmtN(r.miss) },
+      { h: "First-time callers", num: true, cell: r => fmtN(r.first) },
+      { h: "From callers who booked", num: true, tip: "the caller's phone belongs to a lead that booked within 30 days of the call",
+        cell: r => fmtN(r.booked) },
+      { h: "Booked share", num: true, cell: r => pct(ratio(r.booked, r.calls)) },
+      { h: "Average talk", num: true, tip: "talk time over the answered calls", cell: r => mins(ratio(r.talk, r.ans)) },
+    ];
+    const tot = Object.assign({ k: "All sources", n: 0, was: p ? p.calls : null }, t);
+    return { html: '<div class="panel"><div class="panel-head"><span class="panel-title">Calls by source</span><span class="mko-sub">CallRail · '
+      + fmtN(t.calls) + " calls" + (p ? " · " + fmtN(p.calls) + " " + esc(cw.label) : "") + "</span></div>"
+      + '<p class="rs-hint">Every number CallRail tracks, grouped by its source. "From callers who booked" counts the calls whose '
+      + "caller's phone belongs to a lead that booked within 30 days of the call, so a caller who rang three times counts three. "
+      + "Names and phones are not shown.</p>" + ptable(cols, by, tot) + "</div>" };
+  }
+
   function webTab(w, cw) {
     const pw = platWin("ga4", w, cw);
     const gate = platGate("Google Analytics", "ga4", pw, pw ? inRange(P.ga4, pw.a, pw.b).map(r => ({ cost: r.ses })) : []);
@@ -6546,13 +6604,13 @@
   const TAB_ASK = {
     ov: "Every channel, what it cost and what it booked.", paid: "Is each ad platform earning its money?",
     seo: "Who finds us without an ad, where that demand is, and whether we win it.",
-    web: "What visitors do on the website.", rev: "Reviews against their goals, and the negative ones.",
+    web: "What visitors do on the website.", calls: "Calls CallRail tracked, by source, and how many came from people who booked.", rev: "Reviews against their goals, and the negative ones.",
     soc: "Our pages and posts: what the organic team did, and what the paid team did.", set: "Every source this dashboard reads, and whether it is up to date.",
   };
   function paint(host) {
     const w = win();
     const cw = cmpWin(w);
-    const tab = { ov: overviewTab, paid: paidTab, seo: seoTab, web: webTab, rev: reviewsTab, soc: socialTab, set: settingsTab }[S.tab] || overviewTab;
+    const tab = { ov: overviewTab, paid: paidTab, seo: seoTab, web: webTab, calls: callsTab, rev: reviewsTab, soc: socialTab, set: settingsTab }[S.tab] || overviewTab;
     if (!TAB_ASK[S.tab]) S.tab = "ov";
     const body = tab(w, cw);
     const when = w.open ? "All time" : dayRange(w.a, w.bEff) + (cw ? ", against the " + cw.label : "");
@@ -6669,14 +6727,14 @@
         plat("mkt_limix", "limix"), plat("mkt_lipost", "lipost"),
         plat("mkt_ttacc", "tto"), plat("mkt_ttvid", "tto"), plat("mkt_ttvday", "tto"), plat("mkt_ttsrc", "tto"), plat("mkt_ttaud", "tto"),
         plat("mkt_ytday", "yt"), plat("mkt_ytsrc", "yt"), plat("mkt_ytvid", "yt"), plat("mkt_ytvmon", "yt"),
-        plat("mkt_mform", "mform"),
+        plat("mkt_mform", "mform"), plat("mkt_calls", "calls"),
         ZTZ.api("/api/_mktposttag").then(j => (j && j.tags) || [])
           .catch(e => { P.err.tags = (e && e.message) || String(e); return []; }),
       ]).then(([conn, ch, ads, lsaC, lsaL, meta, gpt, gsc, gscq, gsca, ahd, ahm, bl, ga4, ga4ch, demo, geo,
                 conv, camp, gptad, gptads, audit, issue, rc, rg, net, netc,
                 gscp, links, ga4ev, ga4dev, ga4lp, ga4u, neg, marks, gscqd, gscpd, reddit, refdom, anchor, ctrace, utmc, fsrc,
                 brans, brmen, brcit, ahuse, ahquota, smov, smas, smorg, smkw, smaud, smhist, smuse, li, lip, tt, mpost, mad, mlife, mpd, msoc,
-                limix, lipost, ttacc, ttvid, ttvday, ttsrc, ttaud, ytday, ytsrc, ytvid, ytvmon, mform, tags]) => {
+                limix, lipost, ttacc, ttvid, ttvday, ttsrc, ttaud, ytday, ytsrc, ytvid, ytvmon, mform, calls, tags]) => {
         D.conn = (conn || []).slice().sort((a, b) => (+a.Sort || 0) - (+b.Sort || 0));
         index(ch || []);
         indexPlatforms(ads, lsaC, lsaL, meta, gpt);
@@ -6700,6 +6758,9 @@
         indexYouTube({ ytday, ytsrc, ytvid, ytvmon });
         indexTags(tags);
         indexBatch3({ refdom, anchor, ctrace });
+        P.calls = (calls || []).map(r => ({ d: d10(r.Date), co: r.Company || "", tr: r.Tracker || "", src: r.Source || "-",
+          calls: num(r.Calls), ans: num(r.Answered), miss: num(r.Missed), vm: num(r.Voicemail), first: num(r["First Time"]),
+          talk: num(r["Talk Seconds"]), booked: num(r.Booked) })).filter(r => r.d);
         P.mform = (mform || []).map(r => ({ d: d10(r.Date), form: r.Form || "", camp: r.Campaign || "", leads: num(r.Leads),
           found: num(r["In Moveboard"]), booked: num(r.Booked), partner: num(r.Partner) === 1 })).filter(r => r.d);
         // ZTZ-79: a campaign behind a partner (B2B) form counts as B2B in "By category", whatever its name says
