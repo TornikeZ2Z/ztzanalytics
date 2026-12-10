@@ -983,6 +983,9 @@
     + "get leads first, up to 300 each (experienced means 12 months or more on the desk); newer salespeople book at a share of their rate "
     + "that the page measures again on every update, from the last months' leads (see the Sales tab). Ad money goes up in a "
     + "platform and state only while the next booking costs less than it is worth. The low case is the same plan if the booking rate is 10% lower.</p>"
+    + "<p><b>December is held</b> (the owner's ruling, 8 December 2026: no December ad changes, the plan starts on 1 January): December keeps "
+    + "today's money on every platform and in every area, YouTube included. The steps set for December on 4 December read “held” and count neither "
+    + "for nor against; the money moves below start in January.</p>"
     + "<p><b>Google search</b> (2 December 2026): from September Google moved our money from search ads to YouTube (November: "
     + "$13.2k on YouTube, $1.1k on search), and YouTube brings almost no leads. Our ads show for only 16–28% of the mover searches in "
     + "NJ, PA, DE and CT. When search had money, each $1k brought 14–20 leads and 2–4 bookings. So the plan moves the YouTube money back "
@@ -1001,7 +1004,7 @@
     + "Google Local ran $60–90 a lead from $4k to $20k a month in 2025–26. So the plan raises them, cheapest booking first, as far "
     + "as each area's crews need and as far as the salespeople can work (300 leads each: a lead nobody can work books nothing). "
     + "The weak providers (Angi, Thumbtack, Move Buddha and Meta book 2–10% of their leads) run October–April to keep the salespeople "
-    + "busy and are off May–September, when their time belongs to better leads. Yelp gets last winter's $10.5k a month December–March and today's money after (his words on 3 December: more budget brings no more leads there; this autumn the summer's $16.6k bought no more leads than last winter's $10.5k). Google search doubles to $28k a month (his word, 3 December; "
+    + "busy and are off May–September, when their time belongs to better leads. Yelp gets last winter's $10.5k a month January–March and today's money after (his words on 3 December: more budget brings no more leads there; this autumn the summer's $16.6k bought no more leads than last winter's $10.5k). Google search doubles to $28k a month (his word, 3 December; "
     + "its leads mix ads and organic), Angi keeps its flat price while it runs, and postcards are drops to the big houses we target: a February drop like last "
     + "winter's, and the Season 2027 plan's drops from April. The plan puts each month's money where the crews need it; money far "
     + "above what a source has ever spent is the plan's bet, so marketing should raise it in steps and read the leads and bookings "
@@ -1114,6 +1117,13 @@
   const floorSpan = ms => { const f = ms.map(m => opFloor(m).v).filter(v => v != null); return !f.length ? "—" : Math.min(...f) === Math.max(...f) ? n1(f[0]) : n1(Math.min(...f)) + "–" + n1(Math.max(...f)); };
   const bigK = v => v == null || !isFinite(v) ? "—" : Math.abs(v) >= 1e6 ? (v < 0 ? "−" : "") + "$" + (Math.abs(v) / 1e6).toFixed(1) + "M" : kk(v);
   function opRead(k) { const r = S.op.reads.find(x => x.Metric === k); return r ? num(r.Value) : null; }
+  /* why a month he held keeps today's money (op_plan.HELD_MONTHS, 11 Dec 2026): the plan's "Held" line for that month,
+     kept for this month and the last, so last month's held steps still say why; "" when the month isn't held */
+  function heldWhy(m) {
+    const k = m ? +String(m).replace("-", "") : null;
+    const r = (S.op.reads || []).find(x => x.Dept === "Held" && x.Metric === "held_month" && num(x.Value) === k);
+    return r ? r.Text || "" : "";
+  }
 
   /* ad money by platform for a month: k = "Spend Now" (today's level) or "Spend Plan" */
   function adMap(m, k) {
@@ -1155,9 +1165,10 @@
     if (sp == null) return null;
     const yt = opRead("youtube_now"), sn = opRead("search_now");
     const add = bk ? " (about +" + int0(bk) + " bookings a month)" : "";
-    if (!i) return (yt != null && sn != null && yt > sn ? "Google: move the " + kk(yt) + " a month now on YouTube to search ads; search " + kk(sn) + " → " + kk(sp)
+    const pv = i ? num(opRow(OP_MONTHS[i - 1], "All")["Search Plan"]) : null;
+    // the first month, or the first after a held one (no search plan: today's Google), moves the YouTube money back
+    if (pv == null) return (yt != null && sn != null && yt > sn ? "Google: move the " + kk(yt) + " a month now on YouTube to search ads; search " + kk(sn) + " → " + kk(sp)
       : "Google search " + kk(sp)) + add;
-    const pv = num(opRow(OP_MONTHS[i - 1], "All")["Search Plan"]);
     if (pv != null && Math.abs(sp - pv) >= 1000) return "Google search " + (sp > pv ? "up " : "down ") + kk(Math.abs(sp - pv)) + " to " + kk(sp) + add;
     return null;
   }
@@ -1225,7 +1236,7 @@
       + (c ? " · ~" + n1(shown / c) + " a crew" : "") + (ly != null ? " · last year " + int0(ly) : "") + "</div>"
       + (isCur && num(r.Pace) != null ? '<div class="asp-pl-pace">At today\'s pace ' + (num(r["Pace Rough"]) === 1 ? "roughly " : "about ") + int0(num(r.Pace))
         + " (" + int0(num(r["Booked Now"]) || 0) + " booked, " + int0(num(r["Booked LY"]) || 0) + " at this point last year); the plan's ~" + int0(got)
-        + " needs the push to land" + "</div>" : "");
+        + (heldWhy(m) ? " at today's ad money (the month is held)" : " needs the push to land") + "</div>" : "");
     const ad = adChanges(m, i);
     const steps = crewLines(m, i).map(t => step("Crews", "ops", t)).join("")
       + salesLines(m, i, cur).map(t => step("Sales", "sales", t)).join("")
@@ -2452,7 +2463,7 @@
   }
 
   function weekHtml() {
-    const rows = S.op.reads.filter(r => r.Text);
+    const rows = S.op.reads.filter(r => r.Text && r.Dept !== "Held");
     if (!rows.length) return "";
     const order = ["Operations", "Sales", "Marketing", "Price", "Finance"];
     const pos = x => (order.indexOf(x) < 0 ? order.length : order.indexOf(x));
@@ -2888,15 +2899,19 @@
   const resConv = r => { const o = {}; for (const k in r) o[k] = RES_TEXT.test(k) ? r[k] : num(r[k]); return o; };
   const OP_RES_DEPT = { marketing: ["Marketing", "Reviews"], sales: ["Sales"], dispatch: ["Dispatch"], hr: ["HR"], finance: ["Finance"] };
   const RES_PILL = { "done": "ok", "on track": "ok", "on plan": "ok", "behind": "bad", "under": "bad", "missed": "bad", "not yet": "bad",
-    "not done": "bad", "over": "warn", "so far": "mute", "open": "mute", "can't read yet": "mute" };
+    "not done": "bad", "over": "warn", "so far": "mute", "open": "mute", "can't read yet": "mute", "held": "mute" };
   const RES_GOOD = { "done": 1, "on track": 1, "on plan": 1 };
   const RES_WAIT = { "can't read yet": 1, "open": 1, "so far": 1 };      // not counted for or against
   function resScore(rows, what) {                       // "3 of 6 on track or done; 6 can't be read yet or wait for the month's end"
-    const st = rows.map(resStatus), wait = st.filter(x => RES_WAIT[x]).length, n = st.length - wait, good = st.filter(x => RES_GOOD[x]).length;
-    if (!n) return "No step can be read yet: " + wait + (wait === 1 ? " waits" : " wait") + " for the data, a tick or the month's end";
-    return "<b>" + good + " of " + n + "</b> " + what + (wait ? "; " + wait + " more can't be read yet, wait for a tick or for the month's end" : "");
+    const st = rows.map(resStatus), held = st.filter(x => x === "held").length, wait = st.filter(x => RES_WAIT[x]).length,
+      n = st.length - wait - held, good = st.filter(x => RES_GOOD[x]).length;
+    // a held step (a month the owner held, 11 Dec 2026) counts neither for nor against
+    const hs = held ? (held === 1 ? "1 step is" : held + " steps are") + " held and not counted" : "";
+    if (!n && !wait) return hs ? hs.charAt(0).toUpperCase() + hs.slice(1) : "No step to read";
+    if (!n) return "No step can be read yet: " + wait + (wait === 1 ? " waits" : " wait") + " for the data, a tick or the month's end" + (hs ? "; " + hs : "");
+    return "<b>" + good + " of " + n + "</b> " + what + (wait ? "; " + wait + " more can't be read yet, wait for a tick or for the month's end" : "") + (hs ? "; " + hs : "");
   }
-  const tickBtns = r => r.Mode !== "tick" ? "" : '<span class="asp-lp-ticks"><button type="button" class="asp-tick' + (tickOf(r.Month, r.Code) === 1 ? " on" : "") + '" data-ask="'
+  const tickBtns = r => r.Mode !== "tick" || r.Status === "held" ? "" : '<span class="asp-lp-ticks"><button type="button" class="asp-tick' + (tickOf(r.Month, r.Code) === 1 ? " on" : "") + '" data-ask="'
     + esc(r.Code) + '" data-askm="' + esc(r.Month) + '" data-askv="1">Done</button><button type="button" class="asp-tick' + (tickOf(r.Month, r.Code) === 0 ? " on" : "")
     + '" data-ask="' + esc(r.Code) + '" data-askm="' + esc(r.Month) + '" data-askv="0">Not done</button></span>';
   // last month against last year, for a month GigAI gave no asks (the monthly review's numbers, mart_adplan_kpi)
@@ -2906,10 +2921,11 @@
     : Math.abs(v) >= 1000 ? "$" + (Math.round(v / 100) / 10) + "k" : "$" + Math.round(v)) : u === "%" ? Math.round(100 * v) + "%" : int0(v);
   const dShort = s => { if (!s) return ""; const d = new Date(String(s).slice(0, 10) + "T12:00:00Z"); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" }); };
   const tickOf = (m, code) => { const g = ((S.ticks || {})[m] || {})["ask:" + code]; return g ? num(g.value) : undefined; };
-  const resPill = st => '<span class="rs-pill ' + (RES_PILL[st] || "mute") + '">' + esc(st) + "</span>";
+  // a held step's pill says why on hover (heldWhy: the plan's line for that month)
+  const resPill = (st, m) => '<span class="rs-pill ' + (RES_PILL[st] || "mute") + '"' + (st === "held" && heldWhy(m) ? ' title="' + esc(heldWhy(m)) + '"' : "") + ">" + esc(st) + "</span>";
   const resRows = (m, depts) => (S.op.res || []).filter(r => r.Month === m && depts.includes(r.Dept));
   function resStatus(r) {                               // a tick typed here shows at once; the hourly run catches up
-    if (r.Mode !== "tick") return r.Status;
+    if (r.Mode !== "tick" || r.Status === "held") return r.Status;
     const t = tickOf(r.Month, r.Code);
     return t === undefined ? r.Status : t === 1 ? "done" : t === 0 ? "not done" : "open";
   }
@@ -2936,7 +2952,7 @@
     const prev = addM(cur, -1), rows = resRows(prev, depts).filter(r => !r.Base).sort((a, b) => depts.indexOf(a.Dept) - depts.indexOf(b.Dept) || a.Pos - b.Pos);
     if (rows.length) {
       const body = rows.map(r => "<tr><td>" + esc(r.Step) + resBrought(r) + '</td><td class="num">' + resTarget(r) + '</td><td class="num"><b>' + fmtU(r.Unit, r.Actual)
-        + '</b></td><td class="num">' + fmtU(r.Unit, r.LY) + "</td><td>" + resPill(resStatus(r)) + tickBtns(r) + "</td></tr>").join("");
+        + '</b></td><td class="num">' + fmtU(r.Unit, r.LY) + "</td><td>" + resPill(resStatus(r), r.Month) + tickBtns(r) + "</td></tr>").join("");
       return '<section class="asp-lp asp-lp-went"><h2>How ' + esc(mLong(prev)) + " went</h2>"
         + '<p class="asp-lp-sum">' + resScore(rows, "steps done") + ".</p>"
         + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>What you were asked</th><th class="num">Target</th><th class="num">Done</th>'
@@ -2998,7 +3014,7 @@
       const to = r.Unit === "$" && r.Through ? '<small class="asp-lp-to">to ' + esc(dShort(r.Through)) + "</small>" : "";
       const ticks = tickBtns(r);
       return '<tr class="' + (child ? "asp-lp-sub" : "") + '"><td>' + esc(r.Step) + resBrought(r) + '</td><td class="num">' + resTarget(r) + '</td><td class="num"><b>'
-        + fmtU(r.Unit, r.Actual) + "</b>" + to + '</td><td class="num">' + by + '</td><td class="num">' + fmtU(r.Unit, r.LY) + "</td><td>" + resPill(st) + ticks + "</td></tr>";
+        + fmtU(r.Unit, r.Actual) + "</b>" + to + '</td><td class="num">' + by + '</td><td class="num">' + fmtU(r.Unit, r.LY) + "</td><td>" + resPill(st, r.Month) + ticks + "</td></tr>";
     };
     const body = top.map(r => line(r, false) + sub(r).filter(x => !sel || sel.includes(x.Base)).map(x => line(x, true)).join("")).join("");
     const frozen = (top[0] || {})["Frozen At"], checked = String((top[0] || {})["Update Date"] || "");
@@ -3076,7 +3092,7 @@
         return '<h3 class="asp-ana-m">' + esc(mLong(m)) + '</h3><p class="asp-lead">' + resScore(asks, "done or on track") + ".</p>"
           + '<div class="asp-scroll"><table class="asp-t asp-lt"><thead><tr><th>Department</th><th>Step</th><th class="num">Target</th><th class="num">Result</th><th>Status</th></tr></thead><tbody>'
           + rs.map(r => "<tr><td>" + esc(r.Dept) + "</td><td>" + esc(r.Step) + '</td><td class="num">' + resTarget(r) + '</td><td class="num"><b>' + fmtU(r.Unit, r.Actual) + "</b></td><td>"
-            + resPill(resStatus(r)) + "</td></tr>").join("") + "</tbody></table></div>";
+            + resPill(resStatus(r), r.Month) + "</td></tr>").join("") + "</tbody></table></div>";
       }).join("") + "</section>";
   }
   const DEPT_ORDER = ["Marketing", "Reviews", "Sales", "Dispatch", "HR", "Finance", "Plan"];
