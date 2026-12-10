@@ -430,6 +430,21 @@
       + ".mko .mko-dot.ok{background:var(--pos)}.mko .mko-dot.warn{background:var(--warn,#D97706)}"
       + ".mko .mko-dot.bad{background:var(--neg)}"
       + ".mko .mko-feeds a{color:var(--muted)}"
+      // ZP-32: a count that lists its customers, and the list's side sheet (on <body>, outside .mko)
+      + ".mko a.mko-ll{color:inherit;text-decoration:none;border-bottom:1px dashed currentColor;cursor:pointer}"
+      + ".mko a.mko-ll:hover{color:var(--brand);border-bottom-style:solid}"
+      + ".mko-ll-scrim{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:66;opacity:0;pointer-events:none;transition:opacity .15s}"
+      + ".mko-ll-wrap.on .mko-ll-scrim{opacity:1;pointer-events:auto}"
+      + ".mko-ll-d{position:fixed;top:0;bottom:0;right:-100vw;width:min(1100px,100vw);background:var(--panel,#fff);z-index:67;"
+      + "transition:right .18s;display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(15,23,42,.18);font-variant-numeric:tabular-nums}"
+      + ".mko-ll-wrap.on .mko-ll-d{right:0}"
+      + ".mko-ll-h{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:18px 24px 12px;border-bottom:1px solid var(--line)}"
+      + ".mko-ll-t{font-size:18px;font-weight:800;color:var(--ink)}"
+      + ".mko-ll-s{font-size:13px;color:var(--muted);margin-top:4px;line-height:1.5}"
+      + ".mko-ll-w{display:flex;gap:6px;margin-top:10px}"
+      + ".mko-ll-b{flex:1;overflow:auto;padding:8px 24px 24px}"
+      + ".mko-ll-b td{vertical-align:top}.mko-ll-b tr[data-lead]:hover td{background:var(--hover,rgba(15,23,42,.04))}"
+      + ".mko-ll-b .mko-sub{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.45}"
       + ".mko .mko-ch th,.mko .mko-ch td{white-space:nowrap}"
       + ".mko .mko-ch td.mko-fam{white-space:normal;min-width:150px}"
       + ".mko .mko-ch tr.mko-grp td{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;"
@@ -1781,6 +1796,95 @@
      and Google's own total. A booking sits on a campaign only where the website form's UTM campaign or a
      call to the campaign's CallRail number proves it (mart_mkt_campaign_lead); a "not traced" row keeps
      the column adding up to the Google bookings of the Channels table. */
+  /* WHO IS BEHIND A NUMBER (ZP-32, 10 Dec 2026, his words: "each number that is linked to customer i need to
+     click and see who were this customers - for example the 54 not traced customers is kina important"). A count
+     that stands for leads is a link; a click lists those leads with name, phone and email from /api/_mkolead (the
+     same leads the count is made of, fetched on the click and never kept). A row opens the lead file. */
+  const LL_WHAT = { leads: "All leads", booked: "Booked", moved: "Moved" };
+  function leadLink(html, q, title) {
+    bindLeadLinks();
+    return '<a href="#" class="mko-ll" title="List these customers" data-mkol="' + esc(JSON.stringify(q))
+      + '" data-mkot="' + esc(title) + '">' + html + "</a>";
+  }
+  function bindLeadLinks() {
+    if (window.__mkoLeadLinks) return;
+    window.__mkoLeadLinks = true;
+    document.addEventListener("click", e => {
+      const a = e.target.closest && e.target.closest("a.mko-ll[data-mkol]");
+      if (!a) return;
+      e.preventDefault();
+      let q = null;
+      try { q = JSON.parse(a.dataset.mkol); } catch (_) { return; }
+      openLeadList(q, a.dataset.mkot || "Leads");
+    });
+  }
+  let llEl = null, llSeq = 0;
+  function openLeadList(q, title) {
+    if (!llEl || !llEl.isConnected) {
+      llEl = document.createElement("div");
+      llEl.className = "mko-ll-wrap";
+      llEl.innerHTML = '<div class="mko-ll-scrim"></div><div class="mko-ll-d" role="dialog" aria-modal="true">'
+        + '<div class="mko-ll-h"><div><div class="mko-ll-t"></div><div class="mko-ll-s"></div><div class="mko-ll-w"></div></div>'
+        + '<button class="rs-btn mko-ll-x" title="Close">✕</button></div><div class="mko-ll-b"></div></div>';
+      document.body.appendChild(llEl);
+      const close = () => { llSeq++; llEl.classList.remove("on"); llEl.querySelector(".mko-ll-b").innerHTML = ""; };
+      llEl.querySelector(".mko-ll-scrim").onclick = close;
+      llEl.querySelector(".mko-ll-x").onclick = close;
+      document.addEventListener("keydown", e => {
+        // the lead file sits over this list: Escape closes that first
+        if (e.key === "Escape" && llEl.classList.contains("on") && !document.querySelector(".st-drawer.on")) close();
+      });
+    }
+    const seq = ++llSeq, el = llEl;
+    el.classList.add("on");
+    el.querySelector(".mko-ll-t").textContent = title;
+    el.querySelector(".mko-ll-s").textContent = "Leads created " + day(q.from) + (q.to !== q.from ? " – " + day(q.to) : "") + " · loading…";
+    el.querySelector(".mko-ll-w").innerHTML = Object.keys(LL_WHAT).map(k => '<button class="rs-btn' + (k === q.what ? " rs-btn-primary" : "")
+      + '" data-w="' + k + '">' + LL_WHAT[k] + "</button>").join("");
+    el.querySelectorAll(".mko-ll-w [data-w]").forEach(b => {
+      b.onclick = () => openLeadList(Object.assign({}, q, { what: b.dataset.w }), title);
+    });
+    el.querySelector(".mko-ll-b").innerHTML = '<div class="rs-loading" style="padding:24px">Loading the customers…</div>';
+    const qs = Object.keys(q).filter(k => q[k] != null && q[k] !== "" && k !== "utm")
+      .map(k => k + "=" + encodeURIComponent(q[k])).join("&")
+      + (q.utm || []).map(u => "&utm=" + encodeURIComponent(u)).join("");
+    ZTZ.api("/api/_mkolead?" + qs).then(j => {
+      if (seq !== llSeq) return;
+      const rows = j.rows || [];
+      el.querySelector(".mko-ll-s").textContent = "Leads created " + day(q.from) + (q.to !== q.from ? " – " + day(q.to) : "")
+        + " · " + fmtN(rows.length) + (j.capped ? "+ (the first " + fmtN(rows.length) + " shown)" : "")
+        + (q.what === "booked" ? " booked" : q.what === "moved" ? " moved" : rows.length === 1 ? " lead" : " leads");
+      el.querySelector(".mko-ll-b").innerHTML = rows.length ? leadListTable(rows)
+        : '<div class="rs-hint" style="padding:16px 0">No leads.</div>';
+    }).catch(e => {
+      if (seq !== llSeq) return;
+      el.querySelector(".mko-ll-s").textContent = "";
+      const m = String(e.message || e);
+      el.querySelector(".mko-ll-b").innerHTML = '<div class="rs-hint" style="padding:16px 0">' + esc(/mart_missing/.test(m)
+        ? "The customer lists arrive with the next data run (every hour)." : /HTTP 403/.test(m)
+        ? "Your account cannot open customer details on this page." : m) + "</div>";
+    });
+  }
+  function leadListTable(rows) {
+    const t = v => { const m = String(v || "").match(/(\d{2}):(\d{2})/); return m ? m[1] + ":" + m[2] : ""; };
+    const sub = xs => { const v = xs.filter(Boolean).map(esc).join(" · "); return v ? '<div class="mko-sub">' + v + "</div>" : ""; };
+    return '<div class="rs-tablewrap"><table class="rs-table"><thead><tr><th>Created</th><th>Customer</th><th>Request</th>'
+      + '<th>Status</th><th>Source</th><th>Move</th><th class="mko-num">Quote / billed</th><th>Sales rep</th></tr></thead><tbody>'
+      + rows.map(r => {
+        const moved = num(r.Moved) === 1, billed = num(r.Billed);
+        return '<tr data-lead="' + esc(r["Request Joinkey"] || "") + '" style="cursor:pointer" title="Open the lead file">'
+          + '<td class="nowrap">' + esc(day(d10(r["Created NY"] || r["Create Date"]))) + sub([t(r["Created NY"])]) + "</td>"
+          + "<td><b>" + esc(r.Customer || "—") + "</b>" + sub([r.Phone, r.Email]) + "</td>"
+          + '<td class="nowrap">' + esc(r["Job No"] || "") + "</td>"
+          + "<td>" + esc(r.Status || r["Status Category"] || "") + sub([moved ? "moved" : "", r["Booked Date"] ? "booked " + day(d10(r["Booked Date"])) : ""]) + "</td>"
+          + "<td>" + esc(r.Source || "") + sub([r["UTM Source"], r["UTM Campaign"]]) + "</td>"
+          + '<td class="nowrap">' + esc(r["Move Date"] ? day(d10(r["Move Date"])) : "—") + sub([r["Service Type"], r.State]) + "</td>"
+          + '<td class="mko-num">' + (moved && billed ? money0(billed) + '<div class="mko-sub">billed</div>'
+            : r.Quote != null ? money0(num(r.Quote)) + '<div class="mko-sub">quote</div>' : "—") + "</td>"
+          + "<td>" + esc(r.Rep || "") + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+
   const CPB_TARGET = 600;
   const cpbCls = v => v <= CPB_TARGET ? "mko-pos" : v <= CPB_TARGET * 1.25 ? "mko-amb" : "mko-neg";
   function adsCampHtml(rows, cv, pw) {
@@ -1807,11 +1911,15 @@
     // under half the bookings traced, a campaign's "0 bookings" is the tracing, not the campaign:
     // no red, and Google's leads are the column to read
     const thinTrace = gBooked >= THIN && traced / gBooked < 0.5;
+    // ZP-32: each booking count lists its customers (the not-traced row: Google's bookings with no campaign trail)
+    const gq = { family: "Google", company: LIVE_CO, from: pw.a, to: pw.b, what: "booked" };
+    const bk = r => !r.bk ? fmtN(r.bk) : leadLink(fmtN(r.bk), Object.assign({}, gq, r.nt ? { camp: "none" } : r.tot ? {} : { camp: r.id }),
+      r.nt ? "Google leads not traced to a campaign" : r.tot ? "All Google leads" : "Google campaign: " + r.name);
     const bkCell = r => {
-      if (r.nt) return "<b>" + fmtN(r.bk) + "</b>";
-      if (thinTrace && !r.tot) return '<span class="mko-sub">' + fmtN(r.bk) + "</span>";
-      if (r.tot) return "<b>" + fmtN(r.bk) + "</b>" + '<div class="mko-sub">' + (r.cpb != null ? money0(r.cpb) + " each" : "—") + "</div>";
-      return "<b>" + fmtN(r.bk) + "</b>" + '<div class="mko-sub">' + (r.bk ? '<span class="' + cpbCls(r.cost / r.bk) + '">'
+      if (r.nt) return "<b>" + bk(r) + "</b>";
+      if (thinTrace && !r.tot) return '<span class="mko-sub">' + bk(r) + "</span>";
+      if (r.tot) return "<b>" + bk(r) + "</b>" + '<div class="mko-sub">' + (r.cpb != null ? money0(r.cpb) + " each" : "—") + "</div>";
+      return "<b>" + bk(r) + "</b>" + '<div class="mko-sub">' + (r.bk ? '<span class="' + cpbCls(r.cost / r.bk) + '">'
         + money0(r.cost / r.bk) + " each</span>" : r.cost >= 1 ? '<span class="mko-neg">' + money0(r.cost) + " spent</span>" : "—") + "</div>";
     };
     const dash = '<span class="mko-sub">—</span>';
@@ -2206,10 +2314,11 @@
     let leads = 0, booked = 0;
     P.utmc.forEach(r => {
       if (r.plat !== key || r.d < a || r.d > b) return;
-      const x = map[r.camp] = map[r.camp] || { leads: 0, booked: 0 };
+      const x = map[r.camp] = map[r.camp] || { leads: 0, booked: 0, raws: [] };
       x.leads += r.leads; x.booked += r.booked; leads += r.leads; booked += r.booked;
+      if (x.raws.indexOf(r.raw) < 0) x.raws.push(r.raw);
     });
-    return { map, leads, booked };
+    return { map, leads, booked, key, a, b };
   }
   function utmBind(t, list) {
     if (t.by) return t;
@@ -2220,8 +2329,9 @@
       const key = UTM_ALIAS[k] || k, exact = rows.filter(x => x.name === key || x.id === key);
       const hit = exact.length ? exact : key.length >= 5 ? rows.filter(x => x.name.includes(key)) : [];
       if (hit.length !== 1) { t.stray.push(k); return; }
-      const x = t.by.get(hit[0].r) || { leads: 0, booked: 0 };
+      const x = t.by.get(hit[0].r) || { leads: 0, booked: 0, raws: [] };
       x.leads += t.map[k].leads; x.booked += t.map[k].booked;
+      (t.map[k].raws || []).forEach(u => { if (x.raws.indexOf(u) < 0) x.raws.push(u); });
       t.by.set(hit[0].r, x);
     });
     return t;
@@ -2229,9 +2339,18 @@
   function traceCols(t, list) {
     utmBind(t, list);
     const of = r => (r.name === "All campaigns" ? t : t.by.get(r) || null);
+    // ZP-32: the counts list their customers; "All campaigns" is every lead the platform's UTMs trace
+    const ll = (r, what) => {
+      const o = of(r), n = o ? o[what] : 0;
+      if (!o) return "—";
+      if (!n || !t.key) return fmtN(n);
+      const all = r.name === "All campaigns";
+      return leadLink(fmtN(n), { company: LIVE_CO, from: t.a, to: t.b, what, plat: t.key, utm: all ? [] : o.raws },
+        all ? "Every lead traced by UTM" : "UTM campaign: " + (r.name || ""));
+    };
     return [
-      { h: "Leads", num: true, tip: "our leads whose website form carried this campaign's UTM", cell: r => (of(r) ? fmtN(of(r).leads) : "—") },
-      { h: "Booked", num: true, cell: r => (of(r) ? fmtN(of(r).booked) : "—") },
+      { h: "Leads", num: true, tip: "our leads whose website form carried this campaign's UTM", cell: r => ll(r, "leads") },
+      { h: "Booked", num: true, cell: r => ll(r, "booked") },
       { h: "Cost per booking", num: true, cell: r => (of(r) && of(r).booked ? money0(r.cost / of(r).booked) : "—") },
     ];
   }
@@ -6766,7 +6885,8 @@
         // ZTZ-79: a campaign behind a partner (B2B) form counts as B2B in "By category", whatever its name says
         P.partnerCamps = new Set(P.mform.filter(r => r.partner && r.camp && r.camp !== "(organic, no ad)").map(r => r.camp));
         P.fsrc = (fsrc || []).map(r => ({ d: d10(r.Date), src: r.Source || "", med: r.Medium || "", leads: num(r.Leads), booked: num(r.Booked) })).filter(r => r.d);
-        P.utmc = (utmc || []).map(r => ({ d: d10(r.Date), plat: r.Platform, camp: normCamp(r["UTM Campaign"]), leads: num(r.Leads), booked: num(r.Booked) }));
+        P.utmc = (utmc || []).map(r => ({ d: d10(r.Date), plat: r.Platform, camp: normCamp(r["UTM Campaign"]),
+          raw: String(r["UTM Campaign"] == null ? "" : r["UTM Campaign"]), leads: num(r.Leads), booked: num(r.Booked) }));
         indexBrandRadar({ brans, brmen, brcit });
         indexAhrefsUsage({ ahuse, ahquota });
         indexSemrush({ smov, smas, smorg, smkw, smaud, smhist, smuse });
