@@ -6,8 +6,11 @@
    The month AS BOOKED, not a forecast of new bookings (he deferred that). Read from
    mart_month_outlook (src/month_outlook.py):
      done      a worked day with its closing sheet -- actual bill and Profit per Job
-     done_est  a worked day whose closing is not filed yet -- the calendar estimate
-     ahead     today onward from the calendar -- cash grand total x the learned increase
+     done_est  a worked day whose closing is not filed yet -- the booking's estimate
+     ahead     today onward, as booked -- cash grand total x the learned increase
+   WHERE THE BOOKINGS COME FROM (10 Dec 2026, Gvantsa's report, his "Yes, fix it here"): Zip To Zip Moving's jobs
+   from 20 Nov on are read from the software (app_booked), because the Google Calendar is no longer kept; Tuji's
+   still come from the calendar. The software's jobs carry no customer name, so the job list shows the request.
      ly / pm   the same month last year / the month before, as billed (reference only)
    Page-local filters (month, company, city on the bar; state, local / long distance, source and
    salesperson in the Filters panel): the global bar's date logic would only confuse a page about
@@ -16,7 +19,7 @@
    BOOKING RATE BY MOVE DATE (ZTZ-50, Ruso's ask, built 2026-11-10): the strip under the cards.
    Lead rows (Phase leads*) are counts per company x state x city x Local / Long distance, so the
    strip and its same-point comparisons follow Company, State, City and Local / Long distance.
-   Source and Sales person do not reach it: Moveboard and the calendar name them differently. */
+   Source and Sales person do not reach it: Moveboard and the job records name them differently. */
 if (window.RS && RS.DATASETS && !RS.DATASETS.month_outlook) {
   RS.DATASETS.month_outlook = {
     table: "mart_month_outlook",
@@ -38,7 +41,7 @@ registerPage({
     const moneyK = v => Math.abs(v) >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : (Math.abs(v) >= 1e3 ? "$" + Math.round(v / 1e3) + "k" : "$" + Math.round(v));
     const fmtN = RS.fmtN;
     const esc = s => RSC.esc(s == null ? "" : String(s));
-    host.innerHTML = RSC.loadingHtml("Month Outlook", "Reading the calendar…");
+    host.innerHTML = RSC.loadingHtml("Month Outlook", "Reading the bookings…");
     const all = await RS.load("month_outlook");
     const months = [...new Set(all.map(r => r["Month"]))].sort();
     const S = window.__MO_STATE = window.__MO_STATE || { month: months[0], co: "", city: "" };
@@ -56,7 +59,7 @@ registerPage({
     const PF_JOB = { "Local": ["Local Moving", "Standard", "Flat Rate", "Labor Work"], "Long distance": ["Regular Moving", "Straight Moving"] };
     const PF_NAME = { state: "State", job: "Local / Long distance", source: "Source", sales: "Sales person" };
     if (!S.pf) S.pf = { state: [], job: [], source: [], sales: [] };
-    const PF_NOTE = "Local / Long distance reads each job's type: Local Moving, and the calendar's Standard, Flat Rate and "
+    const PF_NOTE = "Local / Long distance reads each job's type: Local Moving, and the booking's Standard, Flat Rate and "
       + "Labor Work jobs (every one of those that has closed was a local move), are Local; Regular and Straight Moving are "
       + "Long distance. In-home estimates and jobs with no type follow neither. Last year and last month are kept as company "
       + "totals, with no state, city, type, source or salesperson, so the comparisons step aside while a filter is on.";
@@ -160,7 +163,7 @@ registerPage({
       body.rs-app.light.v2 .mo-br-row.mo-br-hd,body.rs-app.light.v2 .mo-hb.mo-hb-h{font-size:12px;padding-top:0}
       body.rs-app.light.v2 .mo-cmp-h{color:#14301F;font-size:12.5px}
     </style>`;
-    // bar colours: v2 = navy done / light blue still on the calendar (the canvas spec); read at render
+    // bar colours: v2 = navy done / light blue still to move (the canvas spec); read at render
     // time so the theme button, which re-renders the page, switches them
     const C = RS.isV2() ? { done: RS.V2.navy, est: RS.V2.accentL, ahead: "#C9E68A" }
       : { done: "var(--brand-d, #6a8f12)", est: "color-mix(in srgb,var(--brand) 55%,transparent)", ahead: "color-mix(in srgb,var(--blue) 55%,transparent)" };
@@ -306,7 +309,7 @@ registerPage({
             ${line(`${esc(moName(pm && pm.mo))} <span class="mo-br-n">whole month</span>`, pm, false)}
           </div>
         </div>
-        <div class="mo-note">${offFilters.length ? `<b>Not filtered by ${offFilters.join(" or ")}:</b> Moveboard and the calendar name them differently. ` : ""}Moveboard as of ${esc(asOfDay(cur.asOf))}, ${esc(String(cur.asOf || "").slice(11, 16))} NY.</div>`;
+        <div class="mo-note">${offFilters.length ? `<b>Not filtered by ${offFilters.join(" or ")}:</b> Moveboard and the job records name them differently. ` : ""}Moveboard as of ${esc(asOfDay(cur.asOf))}, ${esc(String(cur.asOf || "").slice(11, 16))} NY.</div>`;
       };
       /* ZP-5 (Gvantsa, 15 Nov: "booking rates by states next to the jobs done"): the strip's rate,
          one state at a time -- booked / leads moving this month from that state (Moveboard's state),
@@ -337,25 +340,28 @@ registerPage({
           "By" a date = the same point a year or a month earlier: only the leads that existed, and the ones confirmed, by that
           moment (a booking cancelled since then is missed there).</p>
           <p>The strip follows Company, State, City and Local / Long distance. Source and Sales person do not reach it:
-          Moveboard and the calendar name them differently.</p>`;
+          Moveboard and the job records name them differently.</p>`;
       };
       const builtAt = String((all[0] || {})["Built At"] || "").replace("T", " ").slice(0, 16);
       const builtChip = builtAt ? "Built " + new Date(+builtAt.slice(0, 4), +builtAt.slice(5, 7) - 1, +builtAt.slice(8, 10))
         .toLocaleString("en-US", { month: "short", day: "numeric" }) + ", " + builtAt.slice(11, 16) + " UTC" : "";
       const howHtml = () => `<h3>What this page shows</h3><p>How ${esc(label)} ends <b>if nothing more is booked</b>: the days already
-          worked (closing sheets), plus every job still on the calendar. New bookings will add to it &mdash; this is the floor,
-          not a forecast.</p>
-        <h3>Gross profit</h3><p>Gross profit = the closing sheet's Profit per Job; for estimated jobs, the same share of revenue as past jobs of that type
-          (about ${mg ? Math.round(mg * 100) : "—"}%). Increase and profit share are learned from the last 180 days of calendar jobs matched to their closings.
+          worked (their closings), plus every job booked from today on. New bookings will add to it &mdash; this is the floor,
+          not a forecast. Zip To Zip Moving's jobs come from the software from 20 Nov 2026 (the Google Calendar is no longer
+          kept); Tuji's still come from the calendar.</p>
+        <h3>Gross profit</h3><p>Gross profit = the closing's Profit per Job (for a job closed in the software, the software's own job profit);
+          for estimated jobs, the same share of revenue as past jobs of that type (about ${mg ? Math.round(mg * 100) : "—"}%). Increase and
+          profit share are learned from the software's closed jobs, and from the last 180 days of calendar jobs matched to their closings
+          for a job type the software has closed fewer than 20 of.
           Built ${esc(builtAt)} UTC.</p>
-        <h3>Against months already billed</h3><p>The ${esc(label)} total (done + still on the calendar) set against the same month
+        <h3>Against months already billed</h3><p>The ${esc(label)} total (done + still to move) set against the same month
           last year and the month before, each as billed on its closing sheets (Total Bill, every job of that month). The ${esc(label)}
           figure is a floor, so a month still running usually reads below.</p>
-        <h3>Today to the end of the last month on file</h3><p>Every job on the calendar from today on, in this month and the next,
+        <h3>Today to the end of the last month on file</h3><p>Every booked job from today on, in this month and the next,
           each at its cash total &times; the usual increase to the final bill. It follows the company and the filters.</p>
         ${leadHow()}
         <h3>By state: booking rate</h3><p>The strip's booking rate for one state: booked &divide; leads moving in the month whose
-          Moveboard state is that state. The jobs beside it use the calendar's state, so the two can differ for a move that crosses states.</p>
+          Moveboard state is that state. The jobs beside it use the job's pickup state, so the two can differ for a move that crosses states.</p>
         <h3>Local / Long distance</h3><p>${esc(PF_NOTE)}</p>`;
 
       host.innerHTML = style + `<div class="mo-wrap">
@@ -371,8 +377,8 @@ registerPage({
         <div class="mo-hero">
           <div class="mo-card"><div class="k">Done so far</div><div class="v">${money(sum(done, "Revenue") + sum(dest, "Revenue"))}</div>
             <div class="s"><b>${done.length + dest.length}</b> jobs &middot; gross profit <b>${money(sum(done, "Profit") + sum(dest, "Profit"))}</b></div>
-            ${dest.length ? `<div class="s">${dest.length} of them have no closing filed yet &mdash; estimated from the calendar</div>` : ""}</div>
-          <div class="mo-card"><div class="k">Upcoming jobs still on the calendar</div><div class="v">${money(sum(ahead, "Revenue"))}</div>
+            ${dest.length ? `<div class="s">${dest.length} of them have no closing filed yet &mdash; estimated from the booking</div>` : ""}</div>
+          <div class="mo-card"><div class="k">Upcoming jobs still to move</div><div class="v">${money(sum(ahead, "Revenue"))}</div>
             <div class="s"><b>${ahead.length}</b> jobs &middot; est. gross profit <b>${money(sum(ahead, "Profit"))}</b></div>
             <div class="s">estimated: cash total &times; ${up ? up.toFixed(2) : "—"} (the usual increase to the final bill)</div>
             ${aheadMos.length > 1 ? (() => { const last = aheadMos[aheadMos.length - 1];
@@ -386,11 +392,11 @@ registerPage({
               : "comparisons hidden while a location filter is on"}</div>` : cmpHtml}</div>
         </div></div>
         <div class="mo-topr">${leadStrip()}</div></div>
-        ${untyped ? `<div class="mo-note"><b>${fmtN(untyped)} job${untyped === 1 ? "" : "s"} left out by Local / Long distance:</b> an in-home estimate or no job type on the calendar, so neither local nor long distance.</div>` : ""}
+        ${untyped ? `<div class="mo-note"><b>${fmtN(untyped)} job${untyped === 1 ? "" : "s"} left out by Local / Long distance:</b> an in-home estimate or no job type, so neither local nor long distance.</div>` : ""}
         <div class="mo-sec">Day by day</div>
         <div class="mo-card"><div class="mo-days">${dayCols.join("")}</div><div class="mo-dlab">${dayLabs.join("")}</div>
           <div class="mo-leg"><span><i style="background:${C.done}"></i>Done, closing filed</span><span><i style="background:${C.est}"></i>Done, closing not filed (estimate)</span>
-          <span><i style="background:${C.ahead}"></i>Still on the calendar (estimate)</span><span>numbers = jobs that day &middot; shaded = weekend</span></div></div>
+          <span><i style="background:${C.ahead}"></i>Booked, still to move (estimate)</span><span>numbers = jobs that day &middot; shaded = weekend</span></div></div>
         <div class="mo-three">
           <div><div class="mo-sec">By state</div><div class="mo-card">${stateBlock()}</div></div>
           <div><div class="mo-sec">By weekday &middot; jobs per day of that weekday</div><div class="mo-card">${hbars(wdList)}</div></div>
@@ -404,7 +410,7 @@ registerPage({
         <details style="margin-top:18px"><summary class="mo-sec" style="cursor:pointer">Every job (${jobs.length})</summary>
           <div class="mo-card" style="overflow:auto"><table class="mo-tbl"><thead><tr><th>Day</th><th>Customer</th><th>State</th><th>Source</th><th>Salesperson</th><th>Booked ahead</th><th class="r">Revenue</th><th></th></tr></thead><tbody>
           ${jobs.slice().sort((a, b) => String(a["Day"]).localeCompare(String(b["Day"]))).map(r => `<tr${r["Request Joinkey"] ? ` data-lead="${esc(r["Request Joinkey"])}" style="cursor:pointer"` : ""}>
-            <td>${esc(String(r["Day"]).slice(5, 10))}</td><td>${esc(r["Customer"] || "—")}</td><td>${esc(r["State"] || "—")}</td>
+            <td>${esc(String(r["Day"]).slice(5, 10))}</td><td>${esc(r["Customer"] || (r["Request #"] ? "Request " + r["Request #"] : "—"))}</td><td>${esc(r["State"] || "—")}</td>
             <td>${esc(r["Source"] || "—")}</td><td>${esc(r["Sales Person"] || "—")}</td><td>${r["Lead Days"] != null ? esc(r["Lead Days"]) + " d" : "—"}</td>
             <td class="r">${money(num(r["Revenue"]))}</td><td>${+r["Is Estimate"] ? '<span class="rs-pill warn">estimate</span>' : '<span class="rs-pill ok">closed</span>'}</td></tr>`).join("")}</tbody></table></div></details>
       </div>`;
