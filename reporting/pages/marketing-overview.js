@@ -1842,7 +1842,7 @@
     el.classList.add("on");
     el.querySelector(".mko-ll-t").textContent = title;
     el.querySelector(".mko-ll-s").textContent = "Leads created " + day(q.from) + (q.to !== q.from ? " – " + day(q.to) : "") + " · loading…";
-    el.querySelector(".mko-ll-w").innerHTML = Object.keys(LL_WHAT).map(k => '<button class="rs-btn' + (k === q.what ? " rs-btn-primary" : "")
+    el.querySelector(".mko-ll-w").innerHTML = Object.keys(LL_WHAT).map(k => '<button class="rs-btn' + (k === q.what ? " pri" : "")
       + '" data-w="' + k + '">' + LL_WHAT[k] + "</button>").join("");
     el.querySelectorAll(".mko-ll-w [data-w]").forEach(b => {
       b.onclick = () => openLeadList(Object.assign({}, q, { what: b.dataset.w }), title);
