@@ -233,6 +233,9 @@
     mkt_ctrace: { table: "mart_mkt_campaign_lead", cols: ["Date", "Campaign Id", "Via", "Leads", "Booked"] },
     mkt_utmc: { table: "mart_mkt_utm_campaign_lead", cols: ["Date", "Platform", "UTM Campaign", "Leads", "Booked"] },
     mkt_fsrc: { table: "mart_mkt_form_source_lead", cols: ["Date", "Source", "Medium", "Leads", "Booked"] },
+    // ZP-31 (10 Dec 2026): the UTM register, GA4 visits and our leads per tagged link, per day
+    mkt_ureg: { table: "mart_mkt_utm_register", cols: ["Date", "UTM Key", "Source", "Medium", "Campaign", "Content", "Users",
+                                                       "Sessions", "Lead Actions", "Leads", "Qualified", "Booked"] },
     mkt_mform: { table: "mart_mkt_meta_form_lead", cols: ["Date", "Form", "Campaign", "Leads", "In Moveboard", "Booked", "Partner"] },
     // 2026-10-26 AI visibility: Ahrefs Brand Radar answers to our questions (src/brand_radar.py), monthly
     mkt_brans: { table: "ext_brandradar_answer", cols: ["Date", "Engine", "Prompt Key", "Question", "Tags", "Us Mentioned"] },
@@ -3641,7 +3644,7 @@
        * Engagement is reactions + comments + shares + saves on both sides, so they compare: Meta's own
          post_engagement also holds 3-second video plays. Rate = engagement ÷ reach.
        * Instagram gives a post no clicks, so its organic side shows profile visits (Reels: neither). */
-  const MK = { net: "Facebook", show: "", sort: "new", asc: false, all: false,
+  const MK = { net: "Facebook", show: "", sort: "new", asc: false, all: false, utmAll: false,
                team: "org", met: "reach", dir: "top", n: 5, fmt: "", kind: "" };
   /* Rank by anything (Elene and Tornike, 2026-10-30): top or bottom X of a team on any metric, by
      format and kind. The ranking panel and the list's column heads read the same value. The bottom
@@ -3778,6 +3781,72 @@
       + (list.length > 40 ? '<button type="button" class="rs-btn" id="mkoMtAll">' + (MK.all ? "Show the first 40" : "Show all " + fmtN(list.length)) + "</button>" : "");
   }
   /* organic results by format (Elene, 2026-10-29: "per platform, then per format") */
+  /* THE UTM REGISTER (ZP-31, 10 Dec 2026, his words: "for each fb post - i need to have separate UTM register and then
+     to calculate how many users clicked that linnk and also from crm how many were registered as lead and how many were
+     converted into qualified lead and finally how many was booked"). One row per tagged link: GA4's visitors on it,
+     then OUR leads whose website form carried it, the qualified ones (not marked Bad Lead, his rule) and the booked.
+     A post is tied to a link when its own text carries it; the counts list their customers (ZP-32). */
+  const utmNorm = v => { const x = String(v == null ? "" : v).toLowerCase().replace(/\s+/g, " ").trim(); return x === "(not set)" || x === "(none)" ? "" : x; };
+  const utmTuple = (s, m, c, t) => [s, m, c, t].map(utmNorm).join("\u001f");
+  const META_SRC = /^(facebook|fb|instagram|ig|meta|m\.facebook|l\.facebook|lm\.facebook|l\.instagram)/;
+  function postUtms(a, b) {
+    const by = {};
+    P.mpost.filter(p => p.d >= a && p.d <= b).forEach(p => {
+      (String(p.text || "").match(/https?:\/\/[^\s<>"')]+/g) || []).forEach(u => {
+        let q = null;
+        try { q = new URL(u).searchParams; } catch (_) { return; }
+        if (!q.get("utm_source")) return;
+        const k = utmTuple(q.get("utm_source"), q.get("utm_medium"), q.get("utm_campaign"), q.get("utm_content"));
+        (by[k] = by[k] || []).push(p);
+      });
+    });
+    return by;
+  }
+  function utmRegPaint(el, pw) {
+    if (!el) return;
+    const all = MK.utmAll, by = {}, posts = postUtms(pw.a, pw.b);
+    P.ureg.forEach(r => {
+      if (r.d < pw.a || r.d > pw.b || (!all && !META_SRC.test(utmNorm(r.src)))) return;
+      const x = by[r.k] = by[r.k] || { k: r.k, src: r.src, med: r.med, camp: r.camp, cont: r.cont,
+                                       users: 0, ses: 0, act: 0, leads: 0, qual: 0, booked: 0 };
+      ["users", "ses", "act", "leads", "qual", "booked"].forEach(f => { x[f] += r[f]; });
+    });
+    const list = Object.values(by);
+    list.forEach(x => { x.posts = posts[utmTuple(x.src, x.med, x.camp, x.cont)] || []; });
+    list.sort((p, q) => (q.posts.length - p.posts.length) || (q.users + 10 * q.leads) - (p.users + 10 * p.leads));
+    const tot = { tot: true, users: sum(list, "users"), ses: sum(list, "ses"), act: sum(list, "act"), leads: sum(list, "leads"),
+                  qual: sum(list, "qual"), booked: sum(list, "booked"), posts: [] };
+    const formTo = P.ureg.filter(r => r.leads > 0).reduce((m, r) => (r.d > m ? r.d : m), "");
+    const ll = (x, what, f) => !x[f] ? fmtN(x[f]) : x.tot ? fmtN(x[f])
+      : leadLink(fmtN(x[f]), { company: LIVE_CO, from: pw.a, to: pw.b, what, ukey: x.k }, "UTM link: " + (x.camp || x.src));
+    const cols = [
+      { h: "UTM link", name: true, tip: "utm_campaign, with utm_source / utm_medium and utm_content beneath",
+        cell: x => x.tot ? "<b>All " + fmtN(list.length) + " links</b>" : "<b>" + esc(x.camp || "(no campaign)") + '</b><div class="mko-sub">'
+          + esc([x.src, x.med].filter(Boolean).join(" / ") + (x.cont ? " · " + x.cont : "")) + "</div>" },
+      { h: "Posts", num: true, tip: "posts in the period whose text carries this link",
+        cell: x => x.tot ? "" : x.posts.length ? '<span title="' + esc(x.posts.map(p => p.net + " " + day(p.d)).join(", ")) + '">'
+          + fmtN(x.posts.length) + "</span>" : '<span class="mko-sub">—</span>' },
+      { h: "Users", num: true, tip: "GA4's visitors who came by this link (added up day by day)", cell: x => fmtN(x.users) },
+      { h: "Sessions", num: true, cell: x => fmtN(x.ses) },
+      { h: "Lead actions", num: true, tip: "GA4's lead events on those visits: quote form, call button, chat, call-back", cell: x => fmtN(x.act) },
+      { h: "Leads", num: true, tip: "our leads whose website form carried this link", cell: x => "<b>" + ll(x, "leads", "leads") + "</b>" },
+      { h: "Qualified", num: true, tip: "of those leads, not marked Bad Lead", cell: x => ll(x, "qualified", "qual") },
+      { h: "Booked", num: true, cell: x => "<b>" + ll(x, "booked", "booked") + "</b>" },
+    ];
+    el.innerHTML = '<div class="panel-head"><span class="panel-title">UTM links: visits to bookings</span>'
+      + '<span class="mko-sub">' + (all ? "every tagged link" : "Facebook and Instagram links") + " · " + day(pw.a) + " – " + day(pw.b) + "</span>"
+      + '<span class="rs-spacer"></span><button type="button" class="rs-btn" id="mkoUtmAll">' + (all ? "Facebook and Instagram only" : "All UTM links") + "</button></div>"
+      + '<div id="mkoUtmList"></div>'
+      + '<p class="rs-hint">Users and sessions are GA4\'s; GA4 misses visitors who decline cookies, so a link can show more leads than users. '
+      + "Leads, qualified (not marked Bad Lead) and booked are our leads whose website form carried the link" + (formTo ? ", through " + day(formTo)
+      + " (the last website form export)" : "") + ". A post counts here when its own text carries the link; give each post its own utm_content "
+      + "and every post gets its own row. Click a number to see those customers.</p>";
+    if (list.length) el.querySelector("#mkoUtmList").innerHTML = ptable(cols, list, tot, true);
+    else el.querySelector("#mkoUtmList").innerHTML = '<div class="rs-hint" style="padding:12px 0">No tagged links in this period'
+      + (P.ureg.length ? "." : ": the register fills with the next data run.") + "</div>";
+    const btn = el.querySelector("#mkoUtmAll");
+    if (btn) btn.onclick = () => { MK.utmAll = !MK.utmAll; utmRegPaint(el, pw); };
+  }
   function metaFormatHtml(rows, net) {
     const list = groupBy(rows.filter(r => r.org && r.fmt), r => r.fmt).map(x => {
       const o = x.rows.map(r => r.org);
@@ -3836,8 +3905,10 @@
       + "Reach is people, so a person who saw two posts counts twice in the totals. An ad's reach in a period is the lesser of its daily reach added up and its reach over 13 months."
       + " The chart is Meta's count for the whole account, every placement and every older post, so it does not match the tables to the view."
       + (net === "Instagram" ? " Instagram gives a post no click count, so the organic side shows profile visits, and Reels give neither." : "")
-      + (otherSum ? " Also ran, not in these tables: " + money0(otherSum) + " on " + esc(otherKeys.join(", ").replace(/_/g, " ")) + "." : "") + "</p></div>";
+      + (otherSum ? " Also ran, not in these tables: " + money0(otherSum) + " on " + esc(otherKeys.join(", ").replace(/_/g, " ")) + "." : "") + "</p></div>"
+      + '<div class="panel" id="mkoMtUtm"></div>';
     const repaint = () => metaPaint(box, w, cw);
+    utmRegPaint(box.querySelector("#mkoMtUtm"), pw);
     box.querySelectorAll("#mkoMtNet [data-net]").forEach(b => { b.onclick = () => { MK.net = b.dataset.net; MK.all = false; repaint(); }; });
     RSC.kpis(box.querySelector("#mkoK-meta"), [
       { label: "Followers", value: fol ? fmtN(fol.fol) : "—", sub: fol ? "at " + day(fol.d) : "from the next pull on" },
@@ -6846,14 +6917,14 @@
         plat("mkt_limix", "limix"), plat("mkt_lipost", "lipost"),
         plat("mkt_ttacc", "tto"), plat("mkt_ttvid", "tto"), plat("mkt_ttvday", "tto"), plat("mkt_ttsrc", "tto"), plat("mkt_ttaud", "tto"),
         plat("mkt_ytday", "yt"), plat("mkt_ytsrc", "yt"), plat("mkt_ytvid", "yt"), plat("mkt_ytvmon", "yt"),
-        plat("mkt_mform", "mform"), plat("mkt_calls", "calls"),
+        plat("mkt_mform", "mform"), plat("mkt_calls", "calls"), plat("mkt_ureg", "ureg"),
         ZTZ.api("/api/_mktposttag").then(j => (j && j.tags) || [])
           .catch(e => { P.err.tags = (e && e.message) || String(e); return []; }),
       ]).then(([conn, ch, ads, lsaC, lsaL, meta, gpt, gsc, gscq, gsca, ahd, ahm, bl, ga4, ga4ch, demo, geo,
                 conv, camp, gptad, gptads, audit, issue, rc, rg, net, netc,
                 gscp, links, ga4ev, ga4dev, ga4lp, ga4u, neg, marks, gscqd, gscpd, reddit, refdom, anchor, ctrace, utmc, fsrc,
                 brans, brmen, brcit, ahuse, ahquota, smov, smas, smorg, smkw, smaud, smhist, smuse, li, lip, tt, mpost, mad, mlife, mpd, msoc,
-                limix, lipost, ttacc, ttvid, ttvday, ttsrc, ttaud, ytday, ytsrc, ytvid, ytvmon, mform, calls, tags]) => {
+                limix, lipost, ttacc, ttvid, ttvday, ttsrc, ttaud, ytday, ytsrc, ytvid, ytvmon, mform, calls, ureg, tags]) => {
         D.conn = (conn || []).slice().sort((a, b) => (+a.Sort || 0) - (+b.Sort || 0));
         index(ch || []);
         indexPlatforms(ads, lsaC, lsaL, meta, gpt);
@@ -6880,6 +6951,9 @@
         P.calls = (calls || []).map(r => ({ d: d10(r.Date), co: r.Company || "", tr: r.Tracker || "", src: r.Source || "-",
           calls: num(r.Calls), ans: num(r.Answered), miss: num(r.Missed), vm: num(r.Voicemail), first: num(r["First Time"]),
           talk: num(r["Talk Seconds"]), booked: num(r.Booked) })).filter(r => r.d);
+        P.ureg = (ureg || []).map(r => ({ d: d10(r.Date), k: r["UTM Key"] || "", src: r.Source || "", med: r.Medium || "",
+          camp: r.Campaign || "", cont: r.Content || "", users: num(r.Users), ses: num(r.Sessions), act: num(r["Lead Actions"]),
+          leads: num(r.Leads), qual: num(r.Qualified), booked: num(r.Booked) })).filter(r => r.d && r.k);
         P.mform = (mform || []).map(r => ({ d: d10(r.Date), form: r.Form || "", camp: r.Campaign || "", leads: num(r.Leads),
           found: num(r["In Moveboard"]), booked: num(r.Booked), partner: num(r.Partner) === 1 })).filter(r => r.d);
         // ZTZ-79: a campaign behind a partner (B2B) form counts as B2B in "By category", whatever its name says
