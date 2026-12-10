@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="e8ea28e0f356e14d288082ceb44f44a16efd99aa">
+<meta name="ztz-ref" content="dc8f9a5bd78e640821c7aed0d29057537f70bda5">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -89,6 +89,12 @@
 <link rel="stylesheet" href="assets/portal.css?v=2">
 <link rel="stylesheet" href="assets/rs.css?v=44">
 <style>
+/* how current the page's data is (ZTZ-224): one quiet line, and the amber banner when a source is late or stopped */
+.rs-currency{padding:5px 18px;font-size:11.5px;color:var(--muted);border-bottom:1px solid var(--line);
+  display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.rs-currency b{color:var(--ink);font-weight:600}
+.rs-currency .rs-cur-late b{color:var(--amber)}
+.rs-currency .rs-cur-h{font-weight:700;letter-spacing:.02em}
 /* collapsible sidebar groups + nested hub sub-items */
 #nav .g-title{cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:space-between}
 #nav .g-title .g-car{font-size:9px;opacity:.55;transition:transform .15s ease;margin-left:8px}
@@ -171,6 +177,9 @@ body.rs-viewas .rs-layout{box-shadow:inset 0 0 0 2px #7c3aed}
     </div>
     <!-- a daily-drop feed this page reads is behind (2026-09-25): outside #content, so no page repaint wipes it -->
     <div class="rs-banner hidden" id="feedWarnBanner"></div>
+    <!-- how current this page's data is, and what is missing (ZTZ-224, 10 Dec 2026) -->
+    <div class="rs-banner hidden" id="currencyBanner" role="alert"></div>
+    <div class="rs-currency hidden" id="dataCurrency"></div>
     <div class="rs-content" id="content"></div>
   </div>
   <div class="rs-fscrim hidden" id="fScrim"></div>
@@ -1215,6 +1224,42 @@ async function updateFeedWarn() {
   } catch (e) { el.classList.add("hidden"); }
 }
 
+/* HOW CURRENT IS THIS PAGE (ZTZ-224, 10 Dec 2026). Month Outlook read the Google Calendar three weeks after the office
+   stopped keeping it, and nothing on the page said so: Gvantsa found it by counting. Every page now says the day each
+   source it reads reaches ("Data through"), and an amber banner names a source that is past its normal lag or that the
+   business stopped keeping, with what that leaves out. /api/_currency walks the page's tables down to their sources
+   (bridge handle_currency); cached 10 minutes per page here. Shown to everyone who can open the page. */
+const _curP = {};
+async function updateCurrency() {
+  const line = document.getElementById("dataCurrency"), ban = document.getElementById("currencyBanner");
+  if (!line || !ban) return;
+  const id = currentLeafId();
+  const hide = () => { line.classList.add("hidden"); ban.classList.add("hidden"); line.innerHTML = ban.innerHTML = ""; };
+  try {
+    const c = _curP[id];
+    if (!c || Date.now() - c.at > 600000) {
+      _curP[id] = { at: Date.now(), p: ZTZ.api("/api/_currency?page=" + encodeURIComponent(id)).catch(() => ({})) };
+    }
+    const j = await _curP[id].p;
+    if (currentLeafId() !== id) return;          // the reader moved on while we waited
+    const src = (j && j.sources) || [], warn = (j && j.warn) || [];
+    if (!src.length) { hide(); return; }
+    const d = s => { if (!s) return "—"; const p = String(s).slice(0, 10).split("-");
+      return (+p[2]) + " " + RS.monthName(+p[1]).slice(0, 3); };
+    const shown = src.filter(s => !(s.status === "stopped" && s.history));
+    line.innerHTML = `<span class="rs-cur-h">Data through</span>` + shown.map(s => s.status === "stopped"
+      ? `<span class="rs-cur-late" title="${RSC.esc(s.source)} stopped on ${RSC.esc(d(s.since))}">${RSC.esc(s.short)} <b>stopped ${RSC.esc(d(s.since))}</b></span>`
+      : `<span class="${s.status === "late" ? "rs-cur-late" : ""}" title="${RSC.esc(s.source)}: newest data ${RSC.esc(d(s.newest))}">${RSC.esc(s.short)} <b>${RSC.esc(d(s.newest))}</b></span>`).join("");
+    line.classList.remove("hidden");
+    if (!warn.length) { ban.classList.add("hidden"); ban.innerHTML = ""; return; }
+    ban.innerHTML = `<span>⚠ ${warn.length === 1 ? "Part of this page's data is missing" : "Parts of this page's data are missing"}:
+      ${warn.map(s => s.status === "stopped"
+        ? `<b>${RSC.esc(s.source)}</b> stopped on ${RSC.esc(d(s.since))}, so ${RSC.esc(s.what)} after that day are missing here`
+        : `<b>${RSC.esc(s.source)}</b> is ${s.behind == null ? "not loading" : s.behind + " days behind (newest " + RSC.esc(d(s.newest)) + ")"}, so ${RSC.esc(s.what)} after that day are missing here`).join("; ")}.</span>`;
+    ban.classList.remove("hidden");
+  } catch (e) { hide(); }
+}
+
 async function updateNoDataBanner() {
   const banner = document.getElementById("noDataBanner");
   if (!banner) return;
@@ -1469,6 +1514,7 @@ async function renderPage() {
   // the feed warning belongs to the page being OPENED -- set it now, or the last page's warning
   // sits over this one for as long as it takes to load
   updateFeedWarn();
+  updateCurrency();
   try {
     await CURRENT.render(host);
   } catch (e) {
