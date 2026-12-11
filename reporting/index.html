@@ -28,7 +28,7 @@
 </script>
 <!-- the commit this copy of the portal was built from; scripts/safe_deploy.py stamps it on every
      portal deploy ("dev" = a local copy, which never asks to be refreshed) -->
-<meta name="ztz-ref" content="d0c98ebd521da20e65cf3102d649130929d7fe7e">
+<meta name="ztz-ref" content="1c0648cf673092b0f0bae61442d719b10f64ebc0">
 <script>
   /* "A NEW VERSION IS LIVE" (his ask 2026-10-07: "tell user that new version is live and refresh
      when its there"). An open tab keeps running the code it loaded, so after a deploy people kept
@@ -270,6 +270,7 @@ const GROUP_OVERRIDE = {
   // 2026-11-19 (ZTZ-133): the Ads Budget Planner is admins-only until he grants it, so it lives in Administration
   "budget-planner": "admin",
   "transcripts": "admin",       // ZTZ-201: Call Transcripts, admins only (customers' words)
+  "zai-requests": "admin",      // ZIP AI Reporting (11 Dec 2026): the Slack bot's requests, admins only (staff's words)
   // 2026-11-30 (his ask): MIGRATED TO SOFTWARE, owner-only. The Software chat confirmed ziptozip.app now does these
   // pages' job (checked against the app's main, 29 Nov): Money Flow (/admin/money-flow, history imported 27 Nov), Day
   // Closing (its tab; the app's 8 PM close), Foreman Closings (archived since 8 Oct), Foreman Assessment
@@ -384,7 +385,7 @@ function inOwnerGroupsOnly(id) {
 }
 /* explicit per-container item order (numbers are scoped within each group's display list) */
 const NAV_ORDER = {
-  "monthly-report": 1, "seasonal-report": 1.5, "analysis-by-category": 2, "things-to-do": 0.6, "bugs-requests": 0.5, "budget-planner": 0.4, "operating-plan": 0.3, "transcripts": 0.45, "watchers": 0.4,
+  "monthly-report": 1, "seasonal-report": 1.5, "analysis-by-category": 2, "things-to-do": 0.6, "bugs-requests": 0.5, "budget-planner": 0.4, "operating-plan": 0.3, "transcripts": 0.45, "zai-requests": 0.47, "watchers": 0.4,
   "sales-command": 0.5, "sales-roster": 0.55, "sales-of-the-month": 0.6, "support-of-the-month": 0.65, "conversations": 0.7, "sales-comms": 0.8, "sales-trackers": 0.9, "estimate-accuracy": 0.95, "bad-leads": 0.97, "sales-funnel": 1, "sales-perf": 2, "demand-analysis": 5,
   "mkt-roi": 1, "mkt-sources": 2, "mkt-phone": 3,
   "money-flow": 1, "day-closing": 1.5, "foreman-closings": 2, "ld-planning": 3, "packing-control": 4, "job-control": 4, "packing-sales": 4.5, "foreman-assessment": 6, "crew-salaries": 6.5, "fuel-control": 7, "foreman-late": 7.5, "log-foreman": 8, "log-packing": 9,
@@ -462,7 +463,7 @@ const PAGE_ICONS = {
   "foreman-closings": "receipt",
   "labor-analysis": "activity",
   "post-card-analysis": "megaphone",
-  "monthly-report": "spark", "seasonal-report": "calendar", "things-to-do": "tool", "bugs-requests": "bug", "budget-planner": "trend", "operating-plan": "spark", "transcripts": "chat", "watchers": "search",
+  "monthly-report": "spark", "seasonal-report": "calendar", "things-to-do": "tool", "bugs-requests": "bug", "budget-planner": "trend", "operating-plan": "spark", "transcripts": "chat", "zai-requests": "spark", "watchers": "search",
   "angi-vs-moveboard": "compass", "reviews-team": "star", "support-team": "shield", "lead-source-analysis": "compass", "source-analysis": "compass", "movers-analysis": "megaphone",
   "financial-team": "trend", "sales-team": "user", "marketing-team": "megaphone", "logistics-team": "tool",
   // themed dashboards + settings (2026-07-09 restructure)
@@ -676,7 +677,7 @@ const idOwner = id => (id && MERGED_BY_TAB[id]) ? MERGED_BY_TAB[id].id : id;
    Migration and Bugs & Requests moved there from Tech Team on 2026-11-18, so every page here sits in
    Administration and access follows the group (check_acl_mirror.py fails otherwise; it reads this set). */
 const ADMIN_ONLY = new Set(["admin-users", "general-settings", "refresh-log", "data-quality",
-  "general-tables", "admin-activity", "data-migration", "things-to-do", "transcripts", "bugs-requests", "budget-planner"]);
+  "general-tables", "admin-activity", "data-migration", "things-to-do", "transcripts", "zai-requests", "bugs-requests", "budget-planner"]);
 /* NAMED_ONLY (pages opened by name, outside every grant) is GONE, 2026-11-18. Its only member was the
    Bonus System, now an ordinary Financial page. Tornike: "all the access should be by group - if its
    under sales - everyone who has acces to sales should see it". check_acl_mirror.py fails if it returns. */
@@ -1070,6 +1071,7 @@ const PAGE_DATASETS = {
   "things-to-do": [],       // everything moves through /api/_todo; no global slicers
   "bugs-requests": [],      // the board moves through /api/_zp (bridge/zp_board.py); no global slicers
   "transcripts": [],        // ZTZ-201: day -> person -> call, all through /api/_transcripts
+  "zai-requests": [],       // ZIP AI Reporting (11 Dec 2026): all through /api/_zai
   "operating-plan": [],     // ZTZ-202: its own mart_adplan_* and mart_opplan_* tables, no global slicer
   "budget-planner": [],     // ZTZ-133: loads its own four mart_budget_* tables; its own company / month bar
   "watchers": [],           // ZTZ-146: loads mart_watch_alert and /api/_watch; nothing a global slicer could act on
@@ -1403,7 +1405,7 @@ function navigate(id, push) {
 /* Pages that bring their OWN toolbar and ignore the global filter bar (PAGE_DATASETS=[])
    render "bare" — the global date/slicer bar + company chip are hidden so the page's board
    starts right under the header instead of below two rows of greyed-out, unusable filters. */
-const BARE_CHROME = new Set(["sales-of-the-month", "support-of-the-month", "review-performance", "reviews-cases", "claims-analysis", "demand-analysis", "reviews-reminders", "response-analysis", "review-settings", "surveys", "email-automations", "monthly-report", "seasonal-report", "money-flow", "day-closing", "ld-planning", "cleanup", "packing-control", "crew-salaries", "foreman-assessment", "fuel-control", "truck-control", "foreman-closings", "refresh-log", "general-tables", "hr-questionnaire", "hr-directory", "conversations", "sales-comms", "referral-candidates", "quick-responses", "transcripts", "jobs-by-area", "packing-sales", "meta-referrals", "relocation-trends", "angi-funnel", "utm-campaigns", "promised-reviews", "birdeye-sends", "review-map", "competitor-map",
+const BARE_CHROME = new Set(["sales-of-the-month", "support-of-the-month", "review-performance", "reviews-cases", "claims-analysis", "demand-analysis", "reviews-reminders", "response-analysis", "review-settings", "surveys", "email-automations", "monthly-report", "seasonal-report", "money-flow", "day-closing", "ld-planning", "cleanup", "packing-control", "crew-salaries", "foreman-assessment", "fuel-control", "truck-control", "foreman-closings", "refresh-log", "general-tables", "hr-questionnaire", "hr-directory", "conversations", "sales-comms", "referral-candidates", "quick-responses", "transcripts", "zai-requests", "jobs-by-area", "packing-sales", "meta-referrals", "relocation-trends", "angi-funnel", "utm-campaigns", "promised-reviews", "birdeye-sends", "review-map", "competitor-map",
   // Census Data (2026-09-23): a reference table with its own search and state/county filters
   "census-data",
   // Marketing Overview (2026-10-15): its source list has no date to slice
@@ -1432,6 +1434,8 @@ const BARE_CHROME = new Set(["sales-of-the-month", "support-of-the-month", "revi
   "operating-plan",
   // Call Transcripts (ZTZ-201): its own 7 / 30 / 90 days and its own drill-down
   "transcripts",
+  // ZIP AI Reporting (11 Dec 2026): its own 30 / 90 / 365 days
+  "zai-requests",
   // Watchers (ZTZ-146): rule cards with their own windows; a date filter would hide what the rules found
   "watchers",
   // Straight vs Local reads its whole history on purpose (Tornike 2026-08-19: "i dont need
@@ -1542,6 +1546,7 @@ const NAV_TITLES = {
   "budget-planner": "Ads Budget Planner",
   "operating-plan": "GigAI",            // 3 Dec 2026, his words: "I want you to name it GigAI" (the operating plan)
   "transcripts": "Call Transcripts",
+  "zai-requests": "ZIP AI Reporting",
   "watchers": "Watchers",
   "analysis-by-category": "Custom Breakdown",
   "job-pnl": "Job P&L",
@@ -1679,6 +1684,7 @@ const SEARCH_ALIASES = {
   "refresh-log": "refresh log pipeline curation raw source timing history update run duration",
   "admin-activity": "user activity log logins sign in sessions who logged in usage time spent engaged audit trail seen last active adoption",
   "transcripts": "call transcripts calls text txt ringsense recording what was said sales person rep daily download zip claude analysis ruso",
+  "zai-requests": "zip ai reporting slack bot ask a report requests questions patterns missing gaps what people ask claude assistant",
   "operating-plan": "gigai gig ai operating plan salespeople desk ad-plan crews schedule month by month jobs needed jobs a crew floor where we stand pace salespeople hires this week ad spend plan winter budget channels states areas raise cut stop test cost per booking marginal next booking booking rate falloff roas roi profit per dollar crews crew floor pools focus elasticity evidence proof google local yelp angi meta postcards marketing recommendation",
   "budget-planner": "ads budget planner projection forecast spend roi return channels states google local yelp angi thumbtack morning jobs foremen what if",
   "watchers": "watchers watch alerts pulse idle trucks rentals lead sources no jobs break even data feeds late loopholes",
@@ -2666,6 +2672,7 @@ registerPage({
 <script src="pages/budget-planner.js?v=2"></script>
 <script src="pages/operating-plan.js?v=50"></script>
 <script src="pages/transcripts.js?v=4"></script>
+<script src="pages/zai-requests.js?v=2"></script>
 <script src="pages/watchers.js?v=4"></script>
 <script src="pages/conversations.js?v=15"></script>
 <script src="pages/customer-lookup.js?v=2"></script>
