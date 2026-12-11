@@ -2,9 +2,10 @@
    His words: "i need to save all their requests so we can find out what we are missing as a pattern in reporting
    portal".
 
-   Three views: Requests (every message, newest first; a row opens its full answer), Patterns (what is asked most,
-   and what no page shows yet: the bot files each request as covered by a page fully, partly or not at all) and
-   Settings (who may ask: only Tornike while he tests, then the five, or nobody).
+   Four views: Requests (every message, newest first; a row opens its full answer), Patterns (what is asked most,
+   and what no page shows yet: the bot files each request as covered by a page fully, partly or not at all), Costs
+   (his ask, 11 Dec: "track costs of it": the monthly API credit, what is left, the pace, by day, person and topic)
+   and Settings (who may ask, the daily limit and the credit).
 
    Everything comes through /api/_zai (bridge/zai.py). ADMINS ONLY: the requests are staff's own words, so the page
    lives in Administration, the shell's ADMIN_ONLY set hides it and the bridge refuses anyone else. */
@@ -17,25 +18,29 @@ registerPage({
   async render(host) {
     var esc = RSC.esc;
     injectStyle();
-    var S = { view: "requests", days: 30, rows: null, pat: null, set: null, open: null };
+    var S = { view: "requests", days: 30, rows: null, pat: null, cost: null, set: null, open: null };
 
     var HOW = "<p><b>ZIP AI Reporting</b> is a Slack bot with its own Slack app, <b>ZIP AI Reporting</b>. A person "
       + "messages it (in the app's Chat, or @ZIP AI Reporting in a channel) in English or Georgian, for example "
-      + "“Angi leads last month and how they did”. Each question is its own chat, listed in the app's History; a "
-      + "reply in that chat asks a follow-up, and the bot reads its earlier answers there. It still answers in "
-      + "<b>Slack Auto Messaging</b>, where it started. It answers "
+      + "“Angi leads last month and how they did”. Each question is its own thread, titled with the question; a "
+      + "reply in that thread asks a follow-up, and the bot reads its earlier answers there. It answers "
       + "“on it” at once, reads the warehouse for a few minutes and posts a full report in the same thread: "
       + "headline numbers, the same days before and last year, a breakdown, how fresh the data is and links to the "
       + "portal pages.</p>"
       + "<p><b>Every message is kept here</b>, including those from people it isn't open to yet. Short replies such as "
-      + "“ok” or “thanks” (the app also sends alerts by DM) are kept as <b>Not a request</b> and never answered. For each request the "
+      + "“ok” or “thanks” are kept as <b>Not a request</b> and never answered. For each request the "
       + "bot also files what it was about and whether a portal page already answers it: <b>full</b> (a page shows "
       + "all of it), <b>partial</b> (a page has part) or <b>none</b>. The Patterns view adds those up: the "
       + "“none” and “partial” requests are what the portal is missing.</p>"
       + "<p><b>Safety.</b> The bot only reads, one query at a time, with a 30-second limit and at most 200 rows. "
       + "It never sees customers’ names, phones, emails or addresses, salaries, HR answers or call transcripts, "
       + "and it answers only the person who asked.</p>"
-      + "<p><b>Cost</b> is the model’s estimated price for each answer (tokens × the list price).</p>";
+      + "<p><b>Cost</b> is the model’s estimated price for each answer (tokens × the list price); a failed answer "
+      + "counts what it spent too. The <b>Costs</b> view adds it up against the monthly API credit that comes with "
+      + "the Claude Ultra plan ($200 a month, renewing on the 26th; unused credit lapses). When the credit is used "
+      + "up the bot pauses until it renews: there is no card on file, so nothing is charged. Tornike gets a Slack DM "
+      + "once when the credit left drops under the alert line, when it runs out and when the daily limit is hit. "
+      + "The bill itself is in the Claude Console, under Billing.</p>";
 
     host.innerHTML = '<div class="zai">'
       + RSC.pageHeadHtml({ title: "ZIP AI Reporting", key: "zai-requests",
@@ -89,7 +94,8 @@ registerPage({
 
     function tabs() {
       host.querySelector("#zaiTabs").innerHTML = RSC.tabsHtml([
-        { id: "requests", label: "Requests" }, { id: "patterns", label: "Patterns" }, { id: "settings", label: "Settings" },
+        { id: "requests", label: "Requests" }, { id: "patterns", label: "Patterns" }, { id: "costs", label: "Costs" },
+        { id: "settings", label: "Settings" },
       ], S.view);
       host.querySelectorAll("#zaiTabs [data-tab]").forEach(function (b) {
         b.onclick = function () { S.view = b.getAttribute("data-tab"); S.open = null; show(); };
@@ -103,6 +109,7 @@ registerPage({
     function show() {
       tabs();
       if (S.view === "patterns") return showPatterns();
+      if (S.view === "costs") return showCosts();
       if (S.view === "settings") return showSettings();
       return showRequests();
     }
@@ -214,6 +221,69 @@ registerPage({
       body.innerHTML = html;
     }
 
+    /* ---- Costs */
+    function day(iso, opts) {
+      if (!iso) return "—";
+      return new Date(String(iso).slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-US",
+        Object.assign({ timeZone: "UTC", month: "short", day: "numeric" }, opts || {}));
+    }
+    function showCosts() {
+      if (!S.cost) {
+        body.innerHTML = RSC.loadingHtml("ZIP AI Reporting", "Adding up the costs…");
+        return api("view=costs&days=" + S.days).then(function (j) { S.cost = j; showCosts(); },
+          function (e) { fail(e, showCosts); });
+      }
+      var c = S.cost, t = c.status || {};
+      var used = t.credit > 0 ? Math.min(100, Math.max(0, 100 * t.spent_cycle / t.credit)) : 0;
+      var low = t.credit > 0 && t.left <= t.alert_line;
+      var html = RSC.kpisHtml([
+        { label: "Credit left", value: money(Math.max(0, t.left)), sub: "of " + money(t.credit) + " · renews " + day(t.renews) },
+        { label: "This credit month", value: money(t.spent_cycle), sub: n(t.answers_cycle) + " answers since " + day(t.cycle_start)
+          + (t.answers_cycle ? " · " + money(t.spent_cycle / t.answers_cycle) + " each" : "") },
+        { label: "Today (UTC)", value: money(t.spent_today), sub: "daily limit " + money(t.daily_cap) },
+        { label: "Pace", value: money(t.pace_per_day) + " a day", sub: t.lasts_days != null
+          ? (t.lasts_days >= t.days_to_renewal ? "on track for " + money(t.on_track) + " by " + day(t.renews)
+            : "credit lasts about " + Math.floor(t.lasts_days) + " more days")
+          : "last 7 days" },
+      ]);
+      html += '<div class="zai-meter' + (low ? " low" : "") + '" role="img" aria-label="' + Math.round(used)
+        + '% of this month’s credit used"><span style="width:' + used.toFixed(1) + '%"></span></div>'
+        + '<p class="zai-sub">' + Math.round(used) + "% of this month’s " + money(t.credit) + " API credit used · "
+        + money(t.spent_all) + " in all since the start · Tornike gets a Slack DM under " + money(t.alert_line)
+        + " left. These are estimates (tokens × list price); the bill is in the Claude Console → Billing.</p>";
+      var days = c.by_day || [], top = Math.max.apply(null, [0.01].concat(days.map(function (d) { return +d.cost || 0; })));
+      html += '<h2 class="zai-h">By day (UTC)</h2>' + (days.length
+        ? card('<th>Day</th><th class="num">Answers</th><th class="num">Failed</th><th class="num">Cost</th><th class="zai-wide"></th>',
+          days.map(function (d) {
+            return "<tr><td>" + esc(day(d.day, { weekday: "short" })) + '</td><td class="num">' + n(d.answered)
+              + '</td><td class="num">' + n(d.failed) + '</td><td class="num">' + money(d.cost)
+              + '</td><td><div class="zai-bar-c"><span style="width:' + (100 * (+d.cost || 0) / top).toFixed(1)
+              + '%"></span></div></td></tr>';
+          }).join(""))
+        : RSC.emptyHtml({ title: "Nothing spent in these days" }));
+      function split(title, rows, label, key) {
+        if (!rows.length) return "";
+        return '<h2 class="zai-h">' + title + "</h2>" + card("<th>" + label + '</th><th class="num">Answers</th>'
+          + '<th class="num">Cost</th><th class="num">Per answer</th>',
+          rows.map(function (r) {
+            return "<tr><td>" + esc(r[key]) + '</td><td class="num">' + n(r.answered) + '</td><td class="num">'
+              + money(r.cost) + '</td><td class="num">' + money(r.avg_cost) + "</td></tr>";
+          }).join(""));
+      }
+      html += split("By person, this credit month", c.people || [], "Person", "who");
+      html += split("By topic, this credit month", c.topics || [], "Topic", "category");
+      if ((c.top || []).length) {
+        html += '<h2 class="zai-h">Most expensive answers, this credit month</h2>' + card('<th>When</th><th>Who</th>'
+          + '<th class="zai-wide">Request</th><th>Status</th><th class="num">Turns</th><th class="num">Took</th><th class="num">Cost</th>',
+          c.top.map(function (x) {
+            return "<tr><td>" + esc(when(x.created_at)) + "</td><td>" + esc(x.who || "—") + '</td><td class="zai-req">'
+              + esc(short(x.request_text, 160)) + "</td><td>" + statusTag(x.status) + '</td><td class="num">' + n(x.turns)
+              + '</td><td class="num">' + secs(x.run_seconds) + '</td><td class="num">' + money(x.cost_usd) + "</td></tr>";
+          }).join(""));
+      }
+      body.innerHTML = html;
+    }
+
     /* ---- Settings */
     function showSettings() {
       if (!S.set) {
@@ -236,8 +306,13 @@ registerPage({
           }).join(""))
         + '<label class="zai-extra"><b>Extra Slack ids</b> (one per line; they count only while the bot is open)'
         + '<textarea id="zaiExtra" rows="3" spellcheck="false">' + esc((s.extra || []).join("\n")) + "</textarea></label>"
-        + '<p class="zai-sub">Model: ' + esc(s.model || "") + " · up to " + esc(s.max_minutes) + " minutes an answer · daily limit "
-        + money(s.daily_cap_usd) + "</p>"
+        + '<h2 class="zai-h">Money</h2><div class="zai-money">'
+        + numField("zaiCap", "Daily limit ($)", s.daily_cap_usd, "Per UTC day. Once reached, everyone gets “today’s limit is reached”.")
+        + numField("zaiCredit", "Monthly API credit ($)", s.credit_usd, "What the Claude plan gives each month (Console → Billing → Promotional credits).")
+        + numField("zaiDay", "Credit renews on day", s.credit_day, "Day of the month the credit renews (1–28).")
+        + numField("zaiLine", "Alert under ($ left)", s.credit_alert_usd, "Tornike gets one Slack DM when the credit left drops under this.")
+        + "</div>"
+        + '<p class="zai-sub">Model: ' + esc(s.model || "") + " · up to " + esc(s.max_minutes) + " minutes an answer</p>"
         + '<div class="zai-acts"><button type="button" class="rs-btn pri" id="zaiSave">Save</button><span id="zaiMsg"></span></div></div>';
       body.querySelectorAll("input[name=zaiStage]").forEach(function (r) {
         r.onchange = function () {
@@ -248,15 +323,23 @@ registerPage({
         var btn = this, msg = body.querySelector("#zaiMsg");
         var pick = body.querySelector("input[name=zaiStage]:checked");
         var extra = body.querySelector("#zaiExtra").value.split(/[\s,]+/).filter(Boolean);
+        function val(sel) { var v = body.querySelector(sel).value.trim(); return v === "" ? undefined : v; }
         btn.disabled = true; msg.textContent = "Saving…";
-        api("", { action: "settings", stage: pick ? pick.value : s.stage, extra: extra }).then(function (j) {
-          S.set.settings = j.settings; btn.disabled = false; msg.textContent = "Saved.";
+        api("", { action: "settings", stage: pick ? pick.value : s.stage, extra: extra,
+          daily_cap_usd: val("#zaiCap"), credit_usd: val("#zaiCredit"), credit_day: val("#zaiDay"),
+          credit_alert_usd: val("#zaiLine") }).then(function (j) {
+          S.set.settings = j.settings; S.cost = null; btn.disabled = false; msg.textContent = "Saved.";
         }, function (e) { btn.disabled = false; msg.textContent = e.message; });
       };
     }
 
+    function numField(id, label, v, help) {
+      return '<label class="zai-num"><b>' + esc(label) + '</b><input id="' + id + '" type="number" min="0" step="any" value="'
+        + esc(v == null ? "" : v) + '"><span>' + esc(help) + "</span></label>";
+    }
+
     host.querySelectorAll("#zaiRange button").forEach(function (b) {
-      b.onclick = function () { S.days = +b.getAttribute("data-r"); S.rows = null; S.pat = null; S.open = null; show(); };
+      b.onclick = function () { S.days = +b.getAttribute("data-r"); S.rows = null; S.pat = null; S.cost = null; S.open = null; show(); };
     });
     show();
   },
@@ -304,6 +387,15 @@ function injectStyle() {
     ".zai-extra{display:flex;flex-direction:column;gap:6px;margin:18px 0 6px;font-size:14px}",
     ".zai-extra textarea{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;padding:8px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel);color:var(--ink);max-width:420px}",
     ".zai-acts{display:flex;align-items:center;gap:12px;margin-top:12px}",
+    ".zai-meter{height:12px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line-2);overflow:hidden;margin:16px 0 6px}",
+    ".zai-meter span{display:block;height:100%;background:var(--brand)}",
+    ".zai-meter.low span{background:var(--red)}",
+    ".zai-bar-c{height:8px;border-radius:999px;background:var(--panel-2);min-width:120px;overflow:hidden}",
+    ".zai-bar-c span{display:block;height:100%;background:color-mix(in srgb,var(--brand) 70%,var(--panel))}",
+    ".zai-money{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}",
+    ".zai-num{display:flex;flex-direction:column;gap:5px;padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;background:var(--panel);font-size:14px}",
+    ".zai-num input{font:15px/1.3 inherit;padding:7px 9px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel);color:var(--ink);max-width:140px;font-variant-numeric:tabular-nums}",
+    ".zai-num span{color:var(--muted);font-size:12.5px;line-height:1.4}",
   ].join("\n");
   document.head.appendChild(st);
 }
