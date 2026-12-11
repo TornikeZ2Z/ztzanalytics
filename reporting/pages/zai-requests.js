@@ -19,9 +19,11 @@ registerPage({
     injectStyle();
     var S = { view: "requests", days: 30, rows: null, pat: null, set: null, open: null };
 
-    var HOW = "<p><b>ZIP AI Reporting</b> is a Slack bot. It runs in the Slack app <b>Slack Auto Messaging</b> and answers "
-      + "as ZIP AI Reporting. A person messages it (a direct message to Slack Auto Messaging, or @Slack Auto Messaging "
-      + "in a channel) in English or Georgian, for example “Angi leads last month and how they did”. It answers "
+    var HOW = "<p><b>ZIP AI Reporting</b> is a Slack bot with its own Slack app, <b>ZIP AI Reporting</b>. A person "
+      + "messages it (in the app's Chat, or @ZIP AI Reporting in a channel) in English or Georgian, for example "
+      + "“Angi leads last month and how they did”. Each question is its own chat, listed in the app's History; a "
+      + "reply in that chat asks a follow-up, and the bot reads its earlier answers there. It still answers in "
+      + "<b>Slack Auto Messaging</b>, where it started. It answers "
       + "“on it” at once, reads the warehouse for a few minutes and posts a full report in the same thread: "
       + "headline numbers, the same days before and last year, a breakdown, how fresh the data is and links to the "
       + "portal pages.</p>"
